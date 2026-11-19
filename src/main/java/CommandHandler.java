@@ -14,9 +14,9 @@ import java.util.List;
                 case "ECHO":
                     byte[] message = args.get(1).getBytes(StandardCharsets.UTF_8);
                     String header = "$" + message.length + "\r\n";
-                    outputStream.write(header.getBytes(StandardCharsets.UTF_8));
+                    outputStream.write(header.getBytes());
                     outputStream.write(message);
-                    outputStream.write("\r\n".getBytes(StandardCharsets.UTF_8));
+                    outputStream.write("\r\n".getBytes());
                     break;
             }
             outputStream.flush();

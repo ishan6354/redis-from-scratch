@@ -20,6 +20,7 @@ public class ConnectionThread implements  Runnable {
             List<String> args;
             while (inputStream.read(buffer)!= -1) // .read is a blocking function, it waits for the user to send data.
             {
+                System.out.println("inputStream.read(buffer)!= -1");
                 args = RESPParser.parseCommand(inputStream);
                 CommandHandler.handle(args,outputStream);// sends raw bytes
             }
