@@ -86,6 +86,7 @@ public class CommandHandler {
                     size = DataSignatures.listKeys.get(args.get(1))!=null?DataSignatures.listKeys.get(args.get(1)).size():0;
                     response = ":" + size + "\r\n";
                     outputStream.write(response.getBytes());
+                    break;
 
                 case "LRANGE":
                     List<String> retrivedList = DataSignatures.listKeys.get(args.get(1));
