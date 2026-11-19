@@ -21,6 +21,7 @@ public class RESPParser {
             inputStream.read();
             args.add(new String(data, StandardCharsets.UTF_8));
         }
+        System.out.println(args);
 
         return args;
     }
