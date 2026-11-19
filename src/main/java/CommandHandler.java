@@ -68,6 +68,18 @@ public class CommandHandler {
                     outputStream.write(response.getBytes());
                     break;
 
+                case "LPUSH":
+                    List<String> list2 = DataSignatures.listKeys.computeIfAbsent(
+                            args.get(1),
+                            k -> new ArrayList<>()
+                    );
+                    for (int i = 2; i < args.size(); i++) {
+                        list2.add(0,args.get(i));
+                    }
+                    String response2 = ":" + list2.size() + "\r\n";
+                    outputStream.write(response2.getBytes());
+                    break;
+
                 case "LRANGE":
                     List<String> retrivedList = DataSignatures.listKeys.get(args.get(1));
                     List<String> result = new ArrayList<>();
