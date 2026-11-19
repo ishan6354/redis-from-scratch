@@ -67,6 +67,32 @@ public class CommandHandler {
                     String response = ":" + list.size() + "\r\n";
                     outputStream.write(response.getBytes());
                     break;
+
+                case "LRANGE":
+                    List<String> retrivedList = DataSignatures.listKeys.get(args.get(1));
+                    List<String> result = new ArrayList<>();
+
+                    if(retrivedList != null) {
+
+                    int size = retrivedList.size();
+                    int start = Integer.parseInt(args.get(2));
+                    int stop = Math.min(size - 1,Integer.parseInt(args.get(3)));
+
+                    for (int i = start; i <= stop; i++) {
+                        result.add(retrivedList.get(i));
+                    }}
+
+                    StringBuilder res = new StringBuilder();
+                    res.append("*").append(result.size()).append("\r\n");
+
+                    for (String element : result) {
+                        byte[] bytes = element.getBytes();
+
+                        res.append("$").append(bytes.length).append("\r\n");
+                        res.append(element).append("\r\n");
+                    }
+                    outputStream.write(res.toString().getBytes());
+                    break;
             }
         outputStream.flush();}
     }
