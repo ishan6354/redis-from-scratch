@@ -1,6 +1,7 @@
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -27,7 +28,7 @@ public class CommandHandler {
 
                 case "SET":
                     Cache.cache.put(args.get(1),args.get(2));
-                    if (args.size() >= 5) {
+                    if (args.size() == 5) {
                         String expiryType = args.get(3).toUpperCase();
                         long ttl = Long.parseLong(args.get(4));
                         if (expiryType.equals("EX")) {
@@ -39,7 +40,6 @@ public class CommandHandler {
                                 TimeUnit.MILLISECONDS
                         );
                     }
-
                     outputStream.write("+OK\r\n".getBytes(StandardCharsets.UTF_8));
                     break;
 
@@ -55,7 +55,14 @@ public class CommandHandler {
                         outputStream.write("\r\n".getBytes());
                     }
                     break;
+                case "RPUSH":
+                    List<String> list = new ArrayList<>();
+                    list.add(args.get(2));
+                    Cache.listKeys.put(args.get(1), list);
+                     String response = ":" + list.size() + "\r\n";
+                     outputStream.write(response.getBytes());
+                     break;
             }
-            outputStream.flush();
-        }
+        outputStream.flush();}
+
     }
