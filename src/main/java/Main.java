@@ -12,11 +12,7 @@ public class Main {
          serverSocket = new ServerSocket(port);
          serverSocket.setReuseAddress(true);
          clientSocket = serverSocket.accept();
-         PrintWriter out = new PrintWriter(
-                   clientSocket.getOutputStream(), true
-           );
-
-         out.print("+PONG\r\n");
+         clientSocket.getOutputStream().write("+PONG\r\n".getBytes());
        } catch (IOException e) {
          System.out.println("IOException: " + e.getMessage());
        } finally {
