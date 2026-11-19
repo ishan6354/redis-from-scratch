@@ -118,6 +118,18 @@ public class CommandHandler {
                     }
                     outputStream.write(res.toString().getBytes());
                     break;
+
+                case "LPOP":
+                    List<String> list3 = DataSignatures.listKeys.get(args.get(1));
+                    if (list3 == null || list3.isEmpty()) {
+                        response = "$-1\r\n";
+                    } else {
+                        String element = list3.removeFirst();
+                        byte[] bytes = element.getBytes();
+                        response = "$" + bytes.length + "\r\n" + element + "\r\n";
+                    }
+                    outputStream.write(response.getBytes(StandardCharsets.UTF_8));
+                    break;
             }
         outputStream.flush();}
     }
