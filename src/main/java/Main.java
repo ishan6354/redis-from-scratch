@@ -14,6 +14,7 @@ public class Main {
          serverSocket.setReuseAddress(true);
          while(true){
              clientSocket = serverSocket.accept();
+             System.out.println("New client connected");
              ConnectionThread connectionThread = new ConnectionThread(clientSocket);
              Thread thread = new Thread(connectionThread);
              thread.start();
