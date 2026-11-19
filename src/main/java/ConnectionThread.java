@@ -22,6 +22,7 @@ public class ConnectionThread implements  Runnable {
             {
                 System.out.println("inputStream.read(buffer)!= -1");
                 args = RESPParser.parseCommand(inputStream);
+                System.out.println(args);
                 CommandHandler.handle(args,outputStream);// sends raw bytes
             }
         } catch (IOException e) {
