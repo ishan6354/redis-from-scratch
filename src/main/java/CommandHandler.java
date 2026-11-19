@@ -27,7 +27,7 @@ public class CommandHandler {
                     break;
 
                 case "SET":
-                    Cache.cache.put(args.get(1),args.get(2));
+                    DataSignatures.cache.put(args.get(1),args.get(2));
                     if (args.size() == 5) {
                         String expiryType = args.get(3).toUpperCase();
                         long ttl = Long.parseLong(args.get(4));
@@ -35,7 +35,7 @@ public class CommandHandler {
                             ttl = ttl * 1000;
                         }
                         scheduler.schedule(
-                                () -> Cache.cache.remove(args.get(1)),
+                                () -> DataSignatures.cache.remove(args.get(1)),
                                 ttl,
                                 TimeUnit.MILLISECONDS
                         );
@@ -44,7 +44,7 @@ public class CommandHandler {
                     break;
 
                 case "GET":
-                    String value = Cache.cache.get(args.get(1));
+                    String value = DataSignatures.cache.get(args.get(1));
                     if (value == null) {
                         outputStream.write("$-1\r\n".getBytes());
                     } else {
@@ -57,15 +57,16 @@ public class CommandHandler {
                     break;
 
                 case "RPUSH":
-                    List<String> list = Cache.listKeys.computeIfAbsent(
+                    List<String> list = DataSignatures.listKeys.computeIfAbsent(
                             args.get(1),
                             k -> new ArrayList<>()
                     );
-                    list.add(args.get(2));
+                    for (int i = 2; i < args.size(); i++) {
+                        list.add(args.get(i));
+                    }
                     String response = ":" + list.size() + "\r\n";
                     outputStream.write(response.getBytes());
                     break;
             }
         outputStream.flush();}
-
     }
