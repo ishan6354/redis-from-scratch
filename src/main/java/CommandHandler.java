@@ -23,6 +23,7 @@ import java.util.List;
                 case "SET":
                     Cache.cache.put(args.get(1),args.get(2));
                     outputStream.write("+OK\r\n".getBytes());
+                    break;
 
                 case "GET":
                     String value = Cache.cache.get(args.get(1));
