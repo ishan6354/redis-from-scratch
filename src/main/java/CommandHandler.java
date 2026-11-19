@@ -55,6 +55,7 @@ public class CommandHandler {
                         outputStream.write("\r\n".getBytes());
                     }
                     break;
+
                 case "RPUSH":
                     List<String> list = new ArrayList<>();
                     list.add(args.get(2));
