@@ -16,7 +16,7 @@ public class Main {
                    clientSocket.getOutputStream(), true
            );
 
-           out.print("+PONG\\r\\n");
+         out.print("+PONG\r\n");
        } catch (IOException e) {
          System.out.println("IOException: " + e.getMessage());
        } finally {
