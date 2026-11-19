@@ -81,6 +81,9 @@ public class CommandHandler {
                     if (start < 0) start = size + start;
                     if (stop < 0) stop = size + stop;
 
+                    if(start<0)start=0;
+                    if(stop<0)stop=0;
+
                     for (int i = start; i <= stop; i++) {
                         result.add(retrivedList.get(i));
                     }}
