@@ -57,12 +57,14 @@ public class CommandHandler {
                     break;
 
                 case "RPUSH":
-                    List<String> list = new ArrayList<>();
+                    List<String> list = Cache.listKeys.computeIfAbsent(
+                            args.get(1),
+                            k -> new ArrayList<>()
+                    );
                     list.add(args.get(2));
-                    Cache.listKeys.put(args.get(1), list);
-                     String response = ":" + list.size() + "\r\n";
-                     outputStream.write(response.getBytes());
-                     break;
+                    String response = ":" + list.size() + "\r\n";
+                    outputStream.write(response.getBytes());
+                    break;
             }
         outputStream.flush();}
 
