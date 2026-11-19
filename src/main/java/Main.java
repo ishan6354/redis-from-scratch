@@ -1,4 +1,5 @@
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.PrintWriter;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -12,7 +13,13 @@ public class Main {
          serverSocket = new ServerSocket(port);
          serverSocket.setReuseAddress(true);
          clientSocket = serverSocket.accept();
-         clientSocket.getOutputStream().write("+PONG\r\n".getBytes());
+         InputStream inputStream = clientSocket.getInputStream();
+         byte[] buffer = new byte[1024];
+         int bytesRead;
+         while ((bytesRead = inputStream.read(buffer))!= -1) {
+             clientSocket.getOutputStream().write("+PONG\r\n".getBytes());
+         }
+
        } catch (IOException e) {
          System.out.println("IOException: " + e.getMessage());
        } finally {
