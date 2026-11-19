@@ -78,6 +78,9 @@ public class CommandHandler {
                     int start = Integer.parseInt(args.get(2));
                     int stop = Math.min(size - 1,Integer.parseInt(args.get(3)));
 
+                    if (start < 0) start = size + start;
+                    if (stop < 0) stop = size + stop;
+
                     for (int i = start; i <= stop; i++) {
                         result.add(retrivedList.get(i));
                     }}
