@@ -16,11 +16,9 @@ public class ConnectionThread implements  Runnable {
         try {
             inputStream = clientSocket.getInputStream();
             OutputStream outputStream = clientSocket.getOutputStream();
-            byte[] buffer = new byte[1024];
             List<String> args;
-            while (inputStream.read(buffer)!= -1) // .read is a blocking function, it waits for the user to send data.
+            while (true) // .read is a blocking function, it waits for the user to send data.
             {
-                System.out.println("inputStream.read(buffer)!= -1");
                 args = RESPParser.parseCommand(inputStream);
                 System.out.println(args);
                 CommandHandler.handle(args,outputStream);// sends raw bytes
