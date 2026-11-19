@@ -2,11 +2,16 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
-    public class CommandHandler {
+public class CommandHandler {
         public static void handle(List<String> args, OutputStream outputStream) throws IOException {
             String command = args.get(0).toUpperCase();
             String header;
+            final ScheduledExecutorService scheduler =
+                    Executors.newScheduledThreadPool(1);
             switch (command) {
                 case "PING":
                     outputStream.write("+PONG\r\n".getBytes(StandardCharsets.UTF_8));
@@ -22,7 +27,20 @@ import java.util.List;
 
                 case "SET":
                     Cache.cache.put(args.get(1),args.get(2));
-                    outputStream.write("+OK\r\n".getBytes());
+                    if (args.size() >= 5) {
+                        String expiryType = args.get(3).toUpperCase();
+                        long ttl = Long.parseLong(args.get(4));
+                        if (expiryType.equals("EX")) {
+                            ttl = ttl * 1000;
+                        }
+                        scheduler.schedule(
+                                () -> Cache.cache.remove(args.get(1)),
+                                ttl,
+                                TimeUnit.MILLISECONDS
+                        );
+                    }
+
+                    outputStream.write("+OK\r\n".getBytes(StandardCharsets.UTF_8));
                     break;
 
                 case "GET":
@@ -32,9 +50,9 @@ import java.util.List;
                     } else {
                         byte[] data = value.getBytes();
                         header = "$" + data.length + "\r\n";
-                        outputStream.write(header.getBytes(StandardCharsets.UTF_8));
+                        outputStream.write(header.getBytes());
                         outputStream.write(data);
-                        outputStream.write("\r\n".getBytes(StandardCharsets.UTF_8));
+                        outputStream.write("\r\n".getBytes());
                     }
                     break;
             }
