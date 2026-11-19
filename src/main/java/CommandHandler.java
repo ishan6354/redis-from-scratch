@@ -11,6 +11,8 @@ public class CommandHandler {
         public static void handle(List<String> args, OutputStream outputStream) throws IOException {
             String command = args.get(0).toUpperCase();
             String header;
+            String response;
+            int size;
             final ScheduledExecutorService scheduler =
                     Executors.newScheduledThreadPool(1);
             switch (command) {
@@ -64,7 +66,7 @@ public class CommandHandler {
                     for (int i = 2; i < args.size(); i++) {
                         list.add(args.get(i));
                     }
-                    String response = ":" + list.size() + "\r\n";
+                    response = ":" + list.size() + "\r\n";
                     outputStream.write(response.getBytes());
                     break;
 
@@ -80,13 +82,17 @@ public class CommandHandler {
                     outputStream.write(response2.getBytes());
                     break;
 
+                case "LLEN":
+                    size = DataSignatures.listKeys.get(args.get(1))!=null?DataSignatures.listKeys.get(args.get(1)).size():0;
+                    response = ":" + size + "\r\n";
+                    outputStream.write(response.getBytes());
+
                 case "LRANGE":
                     List<String> retrivedList = DataSignatures.listKeys.get(args.get(1));
                     List<String> result = new ArrayList<>();
 
                     if(retrivedList != null) {
-
-                    int size = retrivedList.size();
+                    size = retrivedList.size();
                     int start = Integer.parseInt(args.get(2));
                     int stop = Math.min(size - 1,Integer.parseInt(args.get(3)));
 
