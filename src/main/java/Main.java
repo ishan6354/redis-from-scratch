@@ -12,13 +12,14 @@ public class Main {
        try {
          serverSocket = new ServerSocket(port);
          serverSocket.setReuseAddress(true);
-         clientSocket = serverSocket.accept();
-         InputStream inputStream = clientSocket.getInputStream();
-         byte[] buffer = new byte[1024];
-         int bytesRead;
-         while ((bytesRead = inputStream.read(buffer))!= -1) {
-             clientSocket.getOutputStream().write("+PONG\r\n".getBytes());
+         while(true){
+             clientSocket = serverSocket.accept();
+             ConnectionThread connectionThread = new ConnectionThread(clientSocket);
+             Thread thread = new Thread(connectionThread);
+             thread.start();
          }
+
+
 
        } catch (IOException e) {
          System.out.println("IOException: " + e.getMessage());
