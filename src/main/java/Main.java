@@ -18,9 +18,6 @@ public class Main {
              Thread thread = new Thread(connectionThread);
              thread.start();
          }
-
-
-
        } catch (IOException e) {
          System.out.println("IOException: " + e.getMessage());
        } finally {

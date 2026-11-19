@@ -1,6 +1,9 @@
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.Socket;
+import java.util.ArrayList;
+import java.util.List;
 
 public class ConnectionThread implements  Runnable {
     Socket clientSocket;
@@ -12,11 +15,13 @@ public class ConnectionThread implements  Runnable {
         InputStream inputStream = null;
         try {
             inputStream = clientSocket.getInputStream();
+            OutputStream outputStream = clientSocket.getOutputStream();
             byte[] buffer = new byte[1024];
-            int bytesRead;
-            while ((bytesRead = inputStream.read(buffer))!= -1) // .read is a blocking function, it waits for the user to send data.
+            List<String> args;
+            while (inputStream.read(buffer)!= -1) // .read is a blocking function, it waits for the user to send data.
             {
-                clientSocket.getOutputStream().write("+PONG\r\n".getBytes()); // sends raw bytes
+                args = RESPParser.parseCommand(inputStream);
+                CommandHandler.handle(args,outputStream);// sends raw bytes
             }
         } catch (IOException e) {
             throw new RuntimeException(e);
