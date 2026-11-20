@@ -344,13 +344,9 @@ public class CommandHandler {
 
                         String key = args.get(4);
                         String startId = args.get(5);
-                        List<StreamEntry> stream = DataSignatures.streams.get(key);
-
-                        if (stream == null) {
-                            outputStream.write("*-1\r\n".getBytes());
-                            break;
-                        }
-
+                        List<StreamEntry> stream = DataSignatures.streams.computeIfAbsent(
+                                key, k -> new ArrayList<>()
+                        );
                         long startTime = System.nanoTime();
 
                         if (startId.equals("$")) {
@@ -434,7 +430,7 @@ public class CommandHandler {
 
 
                     }
-                }
+                }break;
             }
             case "INCR":{
                 String key = args.get(1);
