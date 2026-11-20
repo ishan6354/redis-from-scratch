@@ -25,6 +25,8 @@ public class ConnectionThread implements  Runnable {
             }
         } catch (IOException e) {
             throw new RuntimeException(e);
+        } catch (InterruptedException e) {
+            throw new RuntimeException(e);
         }
     }
 }
