@@ -336,6 +336,7 @@ public class CommandHandler {
                                     Long.parseLong(y[0])
                             );
 
+
                             return first != 0 ? first :
                                     Long.compare(Long.parseLong(x[1]), Long.parseLong(y[1]));
                         };
@@ -343,7 +344,6 @@ public class CommandHandler {
 
                         String key = args.get(4);
                         String startId = args.get(5);
-
                         List<StreamEntry> stream = DataSignatures.streams.get(key);
 
                         if (stream == null) {
@@ -353,12 +353,23 @@ public class CommandHandler {
 
                         long startTime = System.nanoTime();
 
+                        if (startId.equals("$")) {
+                            synchronized (stream) {
+                                if (!stream.isEmpty()) {
+                                    startId = stream.get(stream.size() - 1).id();
+                                } else {
+                                    startId = "0-0";
+                                }
+                            }
+                        }
+                        String lastId = startId;
+
                         synchronized (stream) {
 
                             while (true) {
 
                                 List<StreamEntry> result = stream.stream()
-                                        .filter(e -> comparator.compare(e.id(), startId) > 0)
+                                        .filter(e -> comparator.compare(e.id(), lastId) > 0)
                                         .toList();
 
                                 if (!result.isEmpty()) {
