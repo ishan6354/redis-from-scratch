@@ -269,6 +269,23 @@ public class CommandHandler {
                         outputStream.write(response3.toString().getBytes(StandardCharsets.UTF_8));
                         break;
                     }
+
+
+                case "TYPE":
+                    String key = args.get(1);
+
+                    if (DataSignatures.cache.containsKey(key)) {
+                        response = "+string\r\n";
+                    }
+                    else if (DataSignatures.listKeys.containsKey(key)) {
+                        response = "+list\r\n";
+                    }
+                    else {
+                        response = "+none\r\n";
+                    }
+
+                    outputStream.write(response.getBytes(StandardCharsets.UTF_8));
+                    break;
             }
         outputStream.flush();
         }
