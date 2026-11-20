@@ -180,61 +180,55 @@ public class CommandHandler {
                 outputStream.write(response.getBytes(StandardCharsets.UTF_8));
                 break;
             }
+
             case "XADD": {
                 String key = args.get(1);
                 String id = args.get(2);
                 Map<String, String> fields = new LinkedHashMap<>();
 
-                for (int i = 3; i < args.size(); i += 2) {
-                    fields.put(args.get(i), args.get(i + 1));
-                }
-                List<StreamEntry> stream = DataSignatures.streams.computeIfAbsent(
-                        key, k -> new ArrayList<>()
-                );
+                for (int i = 3; i < args.size(); i += 2) fields.put(args.get(i), args.get(i + 1));
+
+                List<StreamEntry> stream = DataSignatures.streams.computeIfAbsent(key, k -> new ArrayList<>());
+
                 synchronized (stream) {
+                    String[] last = stream.isEmpty() ? null : stream.getLast().id().split("-");
+                    long lastTime = last == null ? -1 : Long.parseLong(last[0]);
+                    long lastSeq = last == null ? -1 : Long.parseLong(last[1]);
+
                     if (id.equals("*") || id.endsWith("-*")) {
-                        long timestamp = id.equals("*")
-                                ? System.currentTimeMillis()
+                        long timestamp = id.equals("*") ? System.currentTimeMillis()
                                 : Long.parseLong(id.substring(0, id.length() - 2));
 
-                        long sequence = timestamp == 0 ? 1 : 0;
-
-                        if (!stream.isEmpty()) {
-                            String[] last = stream.getLast().id().split("-");
-                            long lastTime = Long.parseLong(last[0]);
-                            long lastSequence = Long.parseLong(last[1]);
-
-                            if (timestamp < lastTime) {
-                                // Return an error: timestamp is smaller than the last timestamp
-                            } else if (timestamp == lastTime) {
-                                sequence = lastSequence + 1;
-                            }
+                        if (timestamp < lastTime) {
+                            response = "-ERR The ID specified in XADD is equal or smaller than the target stream top item\r\n";
+                            outputStream.write(response.getBytes());
+                            break;
                         }
 
+                        long sequence = timestamp == 0 ? 1 : 0;
+                        if (timestamp == lastTime) sequence = lastSeq + 1;
                         id = timestamp + "-" + sequence;
                     }
+
                     String[] parts = id.split("-");
                     long time = Long.parseLong(parts[0]);
                     long seq = Long.parseLong(parts[1]);
+
                     if (time == 0 && seq == 0) {
                         response = "-ERR The ID specified in XADD must be greater than 0-0\r\n";
                         outputStream.write(response.getBytes());
                         break;
                     }
-                    if (!stream.isEmpty()) {
-                        String[] last = stream.getLast().id().split("-");
-                        long lastTime = Long.parseLong(last[0]);
-                        long lastSeq = Long.parseLong(last[1]);
 
-                        if (time < lastTime || (time == lastTime && seq <= lastSeq)) {
-                            response = "-ERR The ID specified in XADD is equal or smaller than the target stream top item\r\n";
-                            outputStream.write(response.getBytes());
-                            break;
-                        }
+                    if (last != null && (time < lastTime || (time == lastTime && seq <= lastSeq))) {
+                        response = "-ERR The ID specified in XADD is equal or smaller than the target stream top item\r\n";
+                        outputStream.write(response.getBytes());
+                        break;
                     }
+
                     stream.add(new StreamEntry(id, fields));
-                    System.out.println("New Stream entry added");
                 }
+
                 response = "$" + id.length() + "\r\n" + id + "\r\n";
                 outputStream.write(response.getBytes());
                 break;
