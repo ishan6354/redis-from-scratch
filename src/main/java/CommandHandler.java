@@ -293,7 +293,7 @@ public class CommandHandler {
 
                 StringBuilder result = new StringBuilder("*" + matches.size() + "\r\n");
                 result.append(key.length()).append("\r\n")
-                        .append(key).append("\r\n")
+                        .append(key).append("\r\n*")
                         .append(matches.size()).append("\r\n");
                 ;
 
