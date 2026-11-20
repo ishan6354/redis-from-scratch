@@ -192,19 +192,25 @@ public class CommandHandler {
                         key, k -> new ArrayList<>()
                 );
                 synchronized (stream) {
+                    if (id.equals("*") || id.endsWith("-*")) {
+                        long timestamp = id.equals("*")
+                                ? System.currentTimeMillis()
+                                : Long.parseLong(id.substring(0, id.length() - 2));
 
-                    if(id.equals("*")){
-                        long timestamp = System.currentTimeMillis();
                         long sequence = 0;
-                        if(!stream.isEmpty()) {
+
+                        if (!stream.isEmpty()) {
                             String[] last = stream.getLast().id().split("-");
                             long lastTime = Long.parseLong(last[0]);
                             long lastSequence = Long.parseLong(last[1]);
-                            if(timestamp<= lastTime){
-                                timestamp = lastTime;
-                                sequence = lastSequence+1;
+
+                            if (timestamp < lastTime) {
+                                // Return error: timestamp smaller than previous ID
+                            } else if (timestamp == lastTime) {
+                                sequence = lastSequence + 1;
                             }
                         }
+
                         id = timestamp + "-" + sequence;
                     }
                     String[] parts = id.split("-");
