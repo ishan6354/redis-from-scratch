@@ -462,6 +462,7 @@ public class CommandHandler {
                     inTransaction = true;
                     transactionQueue.clear();
                     String response = "+OK\r\n";
+                    outputStream.write(response.getBytes());
                     break;
                 }
             }
