@@ -3,6 +3,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.Socket;
+import java.util.ArrayList;
 import java.util.List;
 
 public class ConnectionThread implements  Runnable {
@@ -17,11 +18,12 @@ public class ConnectionThread implements  Runnable {
             inputStream = clientSocket.getInputStream();
             OutputStream outputStream = clientSocket.getOutputStream();
             List<String> args;
+            boolean inTransaction = false;
+            List<List<String>> transactionQueue = new ArrayList<>();
             while (true) // .read is a blocking function, it waits for the user to send data.
             {
                 args = RESPParser.parseCommand(inputStream);
-                System.out.println(args);
-                CommandHandler.handle(args,outputStream);// sends raw bytes
+                CommandHandler.handle(args,outputStream,inTransaction,transactionQueue);// sends raw bytes
             }
         } catch (IOException e) {
             throw new RuntimeException(e);
