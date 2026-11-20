@@ -18,7 +18,7 @@ public class ConnectionThread implements  Runnable {
             inputStream = clientSocket.getInputStream();
             OutputStream outputStream = clientSocket.getOutputStream();
             List<String> args;
-            boolean inTransaction = false;
+            boolean[] inTransaction ={false};
             List<List<String>> transactionQueue = new ArrayList<>();
             while (true) // .read is a blocking function, it waits for the user to send data.
             {

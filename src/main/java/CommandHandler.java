@@ -1,3 +1,4 @@
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
@@ -7,10 +8,10 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 public class CommandHandler {
-    public static void handle(List<String> args, OutputStream outputStream,Boolean inTransaction,List<List<String>> transactionQueue) throws IOException, InterruptedException {
+    public static void handle(List<String> args, OutputStream outputStream,Boolean[] inTransaction,List<List<String>> transactionQueue) throws IOException, InterruptedException {
         String command = args.getFirst().toUpperCase(), header;
         final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(1);
-        if (inTransaction &&
+        if (inTransaction[0] &&
                 !command.equals("EXEC") &&
                 !command.equals("DISCARD") &&
                 !command.equals("MULTI")) {
@@ -459,10 +460,28 @@ public class CommandHandler {
                     break;
                 }
                 case "MULTI": {
-                    inTransaction = true;
+                    inTransaction[0] = true;
                     transactionQueue.clear();
                     String response = "+OK\r\n";
                     outputStream.write(response.getBytes());
+                    break;
+                }
+
+                case "EXEC": {
+                    if (!inTransaction[0]) {
+                        outputStream.write("-ERR EXEC without MULTI\r\n".getBytes());
+                        break;
+                    }
+
+                    ByteArrayOutputStream temp = new ByteArrayOutputStream();
+                    for (List<String> cmd : transactionQueue)
+                        handle(cmd, temp ,new Boolean[]{false}, new ArrayList<>());
+
+                    outputStream.write(("*" + transactionQueue.size() + "\r\n").getBytes());
+                    outputStream.write(temp.toByteArray());
+
+                    transactionQueue.clear();
+                    inTransaction[0] = false;
                     break;
                 }
             }
