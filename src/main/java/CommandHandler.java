@@ -271,6 +271,43 @@ public class CommandHandler {
                 break;
             }
 
+            case "XREAD":{
+                String key = args.get(2),exclusivestart = args.get(3);
+
+                Comparator<String> comparator = (a, b) -> {
+                    String[] x = a.split("-"), y = b.split("-");
+                    int cmp = Long.compare(Long.parseLong(x[0]), Long.parseLong(y[0]));
+                    return cmp != 0 ? cmp : Long.compare(Long.parseLong(x[1]), Long.parseLong(y[1]));
+                };
+
+                List<StreamEntry> stream = DataSignatures.streams.get(key);
+                List<StreamEntry> matches;
+
+                if (stream == null) matches = List.of();
+                else
+                    synchronized (stream) {
+                        matches = stream.stream()
+                                .filter(e -> (comparator.compare(e.id(), exclusivestart) > 0))
+                                .toList();
+                    }
+
+                StringBuilder result = new StringBuilder("*" + matches.size() + "\r\n");
+
+                for (StreamEntry e : matches) {
+                    result.append("*2\r\n$").append(e.id().length()).append("\r\n")
+                            .append(e.id()).append("\r\n*").append(e.fields().size() * 2).append("\r\n");
+
+                    e.fields().forEach((field, value) -> result.append("$").append(field.length())
+                            .append("\r\n").append(field).append("\r\n$")
+                            .append(value.length()).append("\r\n").append(value).append("\r\n"));
+                }
+
+                outputStream.write(result.toString().getBytes());
+                break;
+
+
+            }
+
         }
         outputStream.flush();
     }
