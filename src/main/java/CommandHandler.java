@@ -439,12 +439,12 @@ public class CommandHandler {
             case "INCR":{
                 String key = args.get(1);
                 String value = DataSignatures.cache.get(key);
-
                 int val;
+                synchronized (DataSignatures.cache) {
                 if (value == null) {DataSignatures.cache.put(key,"1");val=1;}
                 else {
-                    DataSignatures.cache.put(key, value+1);
-                    val= Integer.parseInt(value+1);}
+                    DataSignatures.cache.put(key, String.valueOf(Integer.parseInt(value)+1));
+                    val= Integer.parseInt(value)+1;}}
                 outputStream.write((":" + val+ "\r\n").getBytes());
                 break;
 
