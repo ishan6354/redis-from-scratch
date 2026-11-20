@@ -175,7 +175,7 @@ public class CommandHandler {
                 String key = args.get(1);
                 if (DataSignatures.cache.containsKey(key)) response = "+string\r\n";
                 else if (DataSignatures.listKeys.containsKey(key)) response = "+list\r\n";
-                else if (DataSignatures.streams.containsValue(key)) response = "+stream\r\n";
+                else if (DataSignatures.streams.containsKey(key)) response = "+stream\r\n";
                 else response = "+none\r\n";
                 outputStream.write(response.getBytes(StandardCharsets.UTF_8));
                 break;
