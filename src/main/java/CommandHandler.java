@@ -192,12 +192,46 @@ public class CommandHandler {
                         key, k -> new ArrayList<>()
                 );
                 synchronized (stream) {
+
+                    if(id.equals("*")){
+                        long timestamp = System.currentTimeMillis();
+                        long sequence = 0;
+                        if(!stream.isEmpty()) {
+                            String[] last = stream.getLast().id().split("-");
+                            long lastTime = Long.parseLong(last[0]);
+                            long lastSequence = Long.parseLong(last[1]);
+                            if(timestamp<= lastTime){
+                                timestamp = lastTime;
+                                sequence = lastSequence+1;
+                            }
+                        }
+                        id = timestamp + "-" + sequence;
+                    }
+                    String[] parts = id.split("-");
+                    long time = Long.parseLong(parts[0]);
+                    long seq = Long.parseLong(parts[1]);
+                    if (time == 0 && seq == 0) {
+                        response = "-ERR The ID specified in XADD must be greater than 0-0\r\n";
+                        outputStream.write(response.getBytes());
+                        break;
+                    }
+                    if (!stream.isEmpty()) {
+                        String[] last = stream.getLast().id().split("-");
+                        long lastTime = Long.parseLong(last[0]);
+                        long lastSeq = Long.parseLong(last[1]);
+
+                        if (time < lastTime || (time == lastTime && seq <= lastSeq)) {
+                            response = "-ERR The ID specified in XADD is equal or smaller than the target stream top item\r\n";
+                            break;
+                        }
+                    }
                     stream.add(new StreamEntry(id, fields));
                 }
                 response = "$" + id.length() + "\r\n" + id + "\r\n";
                 outputStream.write(response.getBytes());
                 break;
             }
+
         }
         outputStream.flush();
     }
