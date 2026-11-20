@@ -291,7 +291,7 @@ public class CommandHandler {
                                 .toList();
                     }
 
-                StringBuilder result = new StringBuilder("*1\r\n";
+                StringBuilder result = new StringBuilder("*1\r\n");
                 result.append("2\r\n$")
                         .append(key.length()).append("\r\n")
                         .append(key).append("\r\n*")
