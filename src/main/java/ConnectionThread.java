@@ -23,7 +23,7 @@ public class ConnectionThread implements  Runnable {
             while (true) // .read is a blocking function, it waits for the user to send data.
             {
                 args = RESPParser.parseCommand(inputStream);
-                CommandHandler.handle(args,outputStream,inTransaction,transactionQueue);// sends raw bytes
+                CommandHandler.handle(args,outputStream,inTransaction[0],transactionQueue);// sends raw bytes
             }
         } catch (IOException e) {
             throw new RuntimeException(e);

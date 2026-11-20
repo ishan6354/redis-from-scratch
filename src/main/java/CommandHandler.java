@@ -8,7 +8,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 public class CommandHandler {
-    public static void handle(List<String> args, OutputStream outputStream,Boolean[] inTransaction,List<List<String>> transactionQueue) throws IOException, InterruptedException {
+    public static void handle(List<String> args, OutputStream outputStream,boolean[] inTransaction,List<List<String>> transactionQueue) throws IOException, InterruptedException {
         String command = args.getFirst().toUpperCase(), header;
         final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(1);
         if (inTransaction[0] &&
@@ -475,7 +475,7 @@ public class CommandHandler {
 
                     ByteArrayOutputStream temp = new ByteArrayOutputStream();
                     for (List<String> cmd : transactionQueue)
-                        handle(cmd, temp ,new Boolean[]{false}, new ArrayList<>());
+                        handle(cmd, temp ,new boolean[]{false}, new ArrayList<>());
 
                     outputStream.write(("*" + transactionQueue.size() + "\r\n").getBytes());
                     outputStream.write(temp.toByteArray());
