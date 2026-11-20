@@ -465,9 +465,7 @@ public class CommandHandler {
                     break;
                 }
             }
-
-            outputStream.flush();
-
         }
+        outputStream.flush();
     }
 }
