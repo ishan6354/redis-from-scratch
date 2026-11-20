@@ -292,14 +292,21 @@ public class CommandHandler {
                     }
 
                 StringBuilder result = new StringBuilder("*" + matches.size() + "\r\n");
+                result.append(key.length()).append("\r\n")
+                        .append(key).append("\r\n")
+                        .append(matches.size()).append("\r\n");
+                ;
 
                 for (StreamEntry e : matches) {
-                    result.append("*2\r\n$").append(e.id().length()).append("\r\n")
-                            .append(e.id()).append("\r\n*").append(e.fields().size() * 2).append("\r\n");
+                    result.append("*2\r\n$")
+                            .append(e.id().length()).append("\r\n")
+                            .append(e.id()).append("\r\n*")
+                            .append(e.fields().size() * 2).append("\r\n");
 
                     e.fields().forEach((field, value) -> result.append("$").append(field.length())
                             .append("\r\n").append(field).append("\r\n$")
-                            .append(value.length()).append("\r\n").append(value).append("\r\n"));
+                            .append(value.length()).append("\r\n")
+                            .append(value).append("\r\n"));
                 }
 
                 outputStream.write(result.toString().getBytes());
