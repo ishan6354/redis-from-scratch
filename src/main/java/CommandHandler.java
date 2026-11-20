@@ -188,7 +188,7 @@ public class CommandHandler {
                                 List<String> removed = new ArrayList<>();
 
                                 for (int i = 0; i < removeCount; i++) {
-                                    removed.add(list3.remove(0));
+                                    removed.add(list3.removeFirst());
                                 }
 
                                 StringBuilder sb = new StringBuilder();
@@ -200,11 +200,12 @@ public class CommandHandler {
                                     sb.append("$").append(bytes.length).append("\r\n");
                                     sb.append(element).append("\r\n");
                                 }
-
                                 response = sb.toString();
+                            }
+
+
                                 outputStream.write(response.getBytes(StandardCharsets.UTF_8));
                                 break;
-                            }
                         }
                     }}
                     case "BLPOP": {
