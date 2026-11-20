@@ -197,7 +197,7 @@ public class CommandHandler {
                                 ? System.currentTimeMillis()
                                 : Long.parseLong(id.substring(0, id.length() - 2));
 
-                        long sequence = 0;
+                        long sequence = timestamp == 0 ? 1 : 0;
 
                         if (!stream.isEmpty()) {
                             String[] last = stream.getLast().id().split("-");
@@ -205,7 +205,7 @@ public class CommandHandler {
                             long lastSequence = Long.parseLong(last[1]);
 
                             if (timestamp < lastTime) {
-                                // Return error: timestamp smaller than previous ID
+                                // Return an error: timestamp is smaller than the last timestamp
                             } else if (timestamp == lastTime) {
                                 sequence = lastSequence + 1;
                             }
