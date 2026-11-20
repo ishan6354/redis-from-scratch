@@ -292,7 +292,7 @@ public class CommandHandler {
                     }
 
                 StringBuilder result = new StringBuilder("*1\r\n");
-                result.append("2\r\n$")
+                result.append("*2\r\n$")
                         .append(key.length()).append("\r\n")
                         .append(key).append("\r\n*")
                         .append(matches.size()).append("\r\n");
@@ -312,8 +312,6 @@ public class CommandHandler {
 
                 outputStream.write(result.toString().getBytes());
                 break;
-
-
             }
 
         }
