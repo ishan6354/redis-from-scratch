@@ -16,9 +16,13 @@ public class CommandHandler {
             final ScheduledExecutorService scheduler =
                     Executors.newScheduledThreadPool(1);
             switch (command) {
+
+
                 case "PING":
                     outputStream.write("+PONG\r\n".getBytes(StandardCharsets.UTF_8));
                     break;
+
+
 
                 case "ECHO":
                     byte[] message = args.get(1).getBytes();
@@ -27,6 +31,8 @@ public class CommandHandler {
                     outputStream.write(message);
                     outputStream.write("\r\n".getBytes());
                     break;
+
+
 
                 case "SET":
                     DataSignatures.cache.put(args.get(1),args.get(2));
@@ -45,6 +51,8 @@ public class CommandHandler {
                     outputStream.write("+OK\r\n".getBytes(StandardCharsets.UTF_8));
                     break;
 
+
+
                 case "GET":
                     String value = DataSignatures.cache.get(args.get(1));
                     if (value == null) {
@@ -58,6 +66,8 @@ public class CommandHandler {
                     }
                     break;
 
+
+
                 case "RPUSH":
                     List<String> list = DataSignatures.listKeys.computeIfAbsent(
                             args.get(1),
@@ -69,6 +79,8 @@ public class CommandHandler {
                     response = ":" + list.size() + "\r\n";
                     outputStream.write(response.getBytes());
                     break;
+
+
 
                 case "LPUSH":
                     List<String> list2 = DataSignatures.listKeys.computeIfAbsent(
@@ -82,11 +94,15 @@ public class CommandHandler {
                     outputStream.write(response2.getBytes());
                     break;
 
+
+
                 case "LLEN":
                     size = DataSignatures.listKeys.get(args.get(1))!=null?DataSignatures.listKeys.get(args.get(1)).size():0;
                     response = ":" + size + "\r\n";
                     outputStream.write(response.getBytes());
                     break;
+
+
 
                 case "LRANGE":
                     List<String> retrivedList = DataSignatures.listKeys.get(args.get(1));
@@ -120,16 +136,51 @@ public class CommandHandler {
                     break;
 
                 case "LPOP":
-                    List<String> list3 = DataSignatures.listKeys.get(args.get(1));
+                    String key = args.get(1);
+                    List<String> list3 = DataSignatures.listKeys.get(key);
+
                     if (list3 == null || list3.isEmpty()) {
-                        response = "$-1\r\n";
+                        response = args.size() == 2 ? "$-1\r\n" : "*0\r\n";
+
+
                     } else {
-                        String element = list3.removeFirst();
-                        byte[] bytes = element.getBytes();
-                        response = "$" + bytes.length + "\r\n" + element + "\r\n";
+                        if (args.size() == 2) {
+                            String element = list3.removeFirst();
+                            byte[] bytes = element.getBytes();
+                            response = "$" + bytes.length + "\r\n" + element + "\r\n";
+
+                        }
+                        else {
+                            int count = Integer.parseInt(args.get(2));
+                            int removeCount = Math.min(count, list3.size());
+
+                            List<String> removed = new ArrayList<>();
+
+                            for (int i = 0; i < removeCount; i++) {
+                                removed.add(list3.removeFirst());
+                            }
+
+                            StringBuilder sb = new StringBuilder();
+                            sb.append("*").append(removed.size()).append("\r\n");
+
+                            for (String element : removed) {
+                                byte[] bytes = element.getBytes(StandardCharsets.UTF_8);
+
+                                sb.append("$").append(bytes.length).append("\r\n");
+                                sb.append(element).append("\r\n");
+                            }
+
+                            response = sb.toString();
+                        }
                     }
+
                     outputStream.write(response.getBytes(StandardCharsets.UTF_8));
                     break;
+
+
+
+
             }
+
         outputStream.flush();}
     }
