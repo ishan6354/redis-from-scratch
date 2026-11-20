@@ -356,7 +356,7 @@ public class CommandHandler {
                         if (startId.equals("$")) {
                             synchronized (stream) {
                                 if (!stream.isEmpty()) {
-                                    startId = stream.get(stream.size() - 1).id();
+                                    startId = stream.getLast().id();
                                 } else {
                                     startId = "0-0";
                                 }
@@ -435,6 +435,19 @@ public class CommandHandler {
 
                     }
                 }
+            }
+            case "INCR":{
+                String key = args.get(1);
+                String value = DataSignatures.cache.get(key);
+
+                int val;
+                if (value == null) {DataSignatures.cache.put(key,"1");val=1;}
+                else {
+                    DataSignatures.cache.put(key, value+1);
+                    val= Integer.parseInt(value+1);}
+                outputStream.write((":" + val+ "\r\n").getBytes());
+                break;
+
             }
         }
 
