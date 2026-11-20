@@ -222,6 +222,7 @@ public class CommandHandler {
 
                         if (time < lastTime || (time == lastTime && seq <= lastSeq)) {
                             response = "-ERR The ID specified in XADD is equal or smaller than the target stream top item\r\n";
+                            outputStream.write(response.getBytes());
                             break;
                         }
                     }
