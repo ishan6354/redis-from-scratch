@@ -103,15 +103,23 @@ public class CommandHandler {
                     break;
 
 
+                case "LLEN": {
+                    String key = args.get(1);
+                    List<String> list4 = DataSignatures.listKeys.get(key);
 
-                case "LLEN":
-                    synchronized (DataSignatures.listKeys.get(args.get(1))) {
-                        size = DataSignatures.listKeys.get(args.get(1))!=null?DataSignatures.listKeys.get(args.get(1)).size():0;
+                     size = 0;
+
+                    if (list4 != null) {
+                        synchronized (list4) {
+                            size = list4.size();
+                        }
                     }
 
                     response = ":" + size + "\r\n";
-                    outputStream.write(response.getBytes());
+
+                    outputStream.write(response.getBytes(StandardCharsets.UTF_8));
                     break;
+                }
 
 
 
