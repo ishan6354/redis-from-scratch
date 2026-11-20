@@ -8,7 +8,7 @@ import java.util.concurrent.TimeUnit;
 
 public class CommandHandler {
     public static void handle(List<String> args, OutputStream outputStream) throws IOException, InterruptedException {
-        String command = args.getFirst().toUpperCase(), header, response;
+        String command = args.getFirst().toUpperCase(), header;
         final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(1);
 
         switch (command) {
@@ -110,7 +110,7 @@ public class CommandHandler {
 
             case "LPOP": {
                 List<String> list = DataSignatures.listKeys.get(args.get(1));
-
+                String response;
                 if (list == null) response = args.size() == 2 ? "$-1\r\n" : "*0\r\n";
                 else synchronized (list) {
                     if (list.isEmpty()) response = args.size() == 2 ? "$-1\r\n" : "*0\r\n";
@@ -140,7 +140,7 @@ public class CommandHandler {
             case "BLPOP": {
                 double timeout = Double.parseDouble(args.get(2));
                 List<String> list = DataSignatures.listKeys.computeIfAbsent(args.get(1), k -> new ArrayList<>());
-                StringBuilder response3 = new StringBuilder();
+                StringBuilder response = new StringBuilder();
 
                 synchronized (list) {
                     long timeoutNanos = (long) (timeout * 1_000_000_000L);
@@ -155,21 +155,22 @@ public class CommandHandler {
                         }
                     }
 
-                    if (list.isEmpty()) response3.append("*-1\r\n");
+                    if (list.isEmpty()) response.append("*-1\r\n");
                     else {
                         String element = list.removeFirst();
-                        response3.append("*2\r\n");
-                        response3.append("$").append(args.get(1).getBytes(StandardCharsets.UTF_8).length)
+                        response.append("*2\r\n");
+                        response.append("$").append(args.get(1).getBytes(StandardCharsets.UTF_8).length)
                                 .append("\r\n").append(args.get(1)).append("\r\n");
                         byte[] bytes = element.getBytes(StandardCharsets.UTF_8);
-                        response3.append("$").append(bytes.length).append("\r\n").append(element).append("\r\n");
+                        response.append("$").append(bytes.length).append("\r\n").append(element).append("\r\n");
                     }
                 }
-                outputStream.write(response3.toString().getBytes(StandardCharsets.UTF_8));
+                outputStream.write(response.toString().getBytes(StandardCharsets.UTF_8));
                 break;
             }
 
             case "TYPE": {
+                String response;
                 String key = args.get(1);
                 if (DataSignatures.cache.containsKey(key)) response = "+string\r\n";
                 else if (DataSignatures.listKeys.containsKey(key)) response = "+list\r\n";
@@ -183,6 +184,7 @@ public class CommandHandler {
                 String key = args.get(1);
                 String id = args.get(2);
                 Map<String, String> fields = new LinkedHashMap<>();
+                String response;
 
                 for (int i = 3; i < args.size(); i += 2) fields.put(args.get(i), args.get(i + 1));
 
@@ -225,6 +227,7 @@ public class CommandHandler {
                     }
 
                     stream.add(new StreamEntry(id, fields));
+                    stream.notifyAll();
                 }
 
                 response = "$" + id.length() + "\r\n" + id + "\r\n";
@@ -271,54 +274,156 @@ public class CommandHandler {
                 break;
             }
             case "XREAD": {
-                int n = (args.size() - 2) / 2;
-                List<String> keys = args.subList(2, 2+ n);
-                List<String> ids = args.subList(2 + n, args.size());
+                switch (args.get(1).toUpperCase()) {
+                    case "STREAMS": {
+                        int n = (args.size() - 2) / 2;
+                        List<String> keys = args.subList(2, 2 + n);
+                        List<String> ids = args.subList(2 + n, args.size());
 
-                Comparator<String> cmp = (a, b) -> {
-                    String[] x = a.split("-"), y = b.split("-");
-                    int c = Long.compare(Long.parseLong(x[0]), Long.parseLong(y[0]));
-                    return c != 0 ? c : Long.compare(Long.parseLong(x[1]), Long.parseLong(y[1]));
-                };
+                        Comparator<String> cmp = (a, b) -> {
+                            String[] x = a.split("-"), y = b.split("-");
+                            int c = Long.compare(Long.parseLong(x[0]), Long.parseLong(y[0]));
+                            return c != 0 ? c : Long.compare(Long.parseLong(x[1]), Long.parseLong(y[1]));
+                        };
 
-                Map<String, List<StreamEntry>> found = new LinkedHashMap<>();
+                        Map<String, List<StreamEntry>> found = new LinkedHashMap<>();
 
-                for (int i = 0; i < n; i++) {
-                    String key = keys.get(i), id = ids.get(i);
-                    List<StreamEntry> s = DataSignatures.streams.get(key);
-                    if (s == null) continue;
+                        for (int i = 0; i < n; i++) {
+                            String key = keys.get(i), id = ids.get(i);
+                            List<StreamEntry> s = DataSignatures.streams.get(key);
+                            if (s == null) continue;
 
-                    synchronized (s) {
-                        List<StreamEntry> m = s.stream()
-                                .filter(e -> cmp.compare(e.id(), id) > 0).toList();
-                        if (!m.isEmpty()) found.put(key, m);
+                            synchronized (s) {
+                                List<StreamEntry> m = s.stream()
+                                        .filter(e -> cmp.compare(e.id(), id) > 0).toList();
+                                if (!m.isEmpty()) found.put(key, m);
+                            }
+                        }
+
+                        if (found.isEmpty()) {
+                            outputStream.write("*-1\r\n".getBytes());
+                            break;
+                        }
+
+                        StringBuilder r = new StringBuilder("*").append(found.size()).append("\r\n");
+
+                        found.forEach((k, entries) -> {
+                            r.append("*2\r\n$").append(k.length()).append("\r\n").append(k)
+                                    .append("\r\n*").append(entries.size()).append("\r\n");
+
+                            entries.forEach(e -> {
+                                r.append("*2\r\n$").append(e.id().length()).append("\r\n")
+                                        .append(e.id()).append("\r\n*").append(e.fields().size() * 2).append("\r\n");
+
+                                e.fields().forEach((f, v) ->
+                                        r.append("$").append(f.length()).append("\r\n").append(f)
+                                                .append("\r\n$").append(v.length()).append("\r\n").append(v).append("\r\n")
+                                );
+                            });
+                        });
+
+                        outputStream.write(r.toString().getBytes());
+                        break;
+                    }
+                    case "BLOCK":{
+
+                        Comparator<String> comparator = (a, b) -> {
+                            String[] x = a.split("-");
+                            String[] y = b.split("-");
+
+                            int first = Long.compare(
+                                    Long.parseLong(x[0]),
+                                    Long.parseLong(y[0])
+                            );
+
+                            return first != 0 ? first :
+                                    Long.compare(Long.parseLong(x[1]), Long.parseLong(y[1]));
+                        };
+                        long timeout = Long.parseLong(args.get(2));
+
+                        String key = args.get(4);
+                        String startId = args.get(5);
+
+                        List<StreamEntry> stream = DataSignatures.streams.get(key);
+
+                        if (stream == null) {
+                            outputStream.write("*-1\r\n".getBytes());
+                            break;
+                        }
+
+                        long startTime = System.nanoTime();
+
+                        synchronized (stream) {
+
+                            while (true) {
+
+                                List<StreamEntry> result = stream.stream()
+                                        .filter(e -> comparator.compare(e.id(), startId) > 0)
+                                        .toList();
+
+                                if (!result.isEmpty()) {
+
+                                    StringBuilder response = new StringBuilder();
+
+                                    response.append("*1\r\n");
+                                    response.append("*2\r\n");
+
+                                    response.append("$").append(key.length()).append("\r\n");
+                                    response.append(key).append("\r\n");
+
+                                    response.append("*").append(result.size()).append("\r\n");
+
+                                    for (StreamEntry e : result) {
+
+                                        response.append("*2\r\n");
+
+                                        response.append("$").append(e.id().length()).append("\r\n");
+                                        response.append(e.id()).append("\r\n");
+
+                                        response.append("*").append(e.fields().size() * 2).append("\r\n");
+
+                                        for (var field : e.fields().entrySet()) {
+
+                                            response.append("$").append(field.getKey().length()).append("\r\n");
+                                            response.append(field.getKey()).append("\r\n");
+
+                                            response.append("$").append(field.getValue().length()).append("\r\n");
+                                            response.append(field.getValue()).append("\r\n");
+                                        }
+                                    }
+
+                                    outputStream.write(response.toString().getBytes());
+                                    outputStream.flush();
+                                    break;
+                                }
+
+                                long elapsed = (System.nanoTime() - startTime) / 1_000_000;
+                                long remaining = timeout - elapsed;
+
+                                if (timeout != 0 && remaining <= 0) {
+                                    outputStream.write("*-1\r\n".getBytes());
+                                    break;
+                                }
+
+                                try {
+                                    if (timeout == 0) {
+                                        stream.wait();
+                                    } else {
+                                        stream.wait(remaining);
+                                    }
+                                } catch (InterruptedException e) {
+                                    Thread.currentThread().interrupt();
+                                    break;
+                                }
+                            }
+                        }
+
+                        break;
+
+
+
                     }
                 }
-
-                if (found.isEmpty()) {
-                    outputStream.write("*-1\r\n".getBytes());
-                    break;
-                }
-
-                StringBuilder r = new StringBuilder("*").append(found.size()).append("\r\n");
-
-                found.forEach((k, entries) -> {
-                    r.append("*2\r\n$").append(k.length()).append("\r\n").append(k)
-                            .append("\r\n*").append(entries.size()).append("\r\n");
-
-                    entries.forEach(e -> {
-                        r.append("*2\r\n$").append(e.id().length()).append("\r\n")
-                                .append(e.id()).append("\r\n*").append(e.fields().size() * 2).append("\r\n");
-
-                        e.fields().forEach((f, v) ->
-                                r.append("$").append(f.length()).append("\r\n").append(f)
-                                        .append("\r\n$").append(v.length()).append("\r\n").append(v).append("\r\n")
-                        );
-                    });
-                });
-
-                outputStream.write(r.toString().getBytes());
-                break;
             }
         }
 
