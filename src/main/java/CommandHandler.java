@@ -432,18 +432,21 @@ public class CommandHandler {
                     }
                 }break;
             }
-            case "INCR":{
+            case "INCR": {
                 String key = args.get(1);
-                String value = DataSignatures.cache.get(key);
-                int val;
-                synchronized (DataSignatures.cache) {
-                if (value == null) {DataSignatures.cache.put(key,"1");val=1;}
-                else {
-                    DataSignatures.cache.put(key, String.valueOf(Integer.parseInt(value)+1));
-                    val= Integer.parseInt(value)+1;}}
-                outputStream.write((":" + val+ "\r\n").getBytes());
+                try {
+                    long val;
+                    synchronized (DataSignatures.cache) {
+                        String v = DataSignatures.cache.get(key);
+                        val = v == null ? 1 : Math.addExact(Long.parseLong(v), 1);
+                        DataSignatures.cache.put(key, String.valueOf(val));
+                    }
+                    outputStream.write((":" + val + "\r\n").getBytes());
+                } catch (NumberFormatException | ArithmeticException e) {
+                    outputStream.write("-ERR value is not an integer or out of range\r\n".getBytes());
+                }
+                outputStream.flush();
                 break;
-
             }
         }
 
