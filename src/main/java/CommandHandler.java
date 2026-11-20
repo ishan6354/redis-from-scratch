@@ -226,6 +226,7 @@ public class CommandHandler {
                         }
                     }
                     stream.add(new StreamEntry(id, fields));
+                    System.out.println("New Stream entry added");
                 }
                 response = "$" + id.length() + "\r\n" + id + "\r\n";
                 outputStream.write(response.getBytes());
