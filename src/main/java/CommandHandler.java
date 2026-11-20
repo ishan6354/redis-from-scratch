@@ -1,10 +1,7 @@
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -38,7 +35,7 @@ public class CommandHandler {
                 outputStream.write("+OK\r\n".getBytes(StandardCharsets.UTF_8));
                 break;
 
-            case "GET":
+            case "GET":{
                 String value = DataSignatures.cache.get(args.get(1));
                 if (value == null) outputStream.write("$-1\r\n".getBytes());
                 else {
@@ -48,6 +45,7 @@ public class CommandHandler {
                     outputStream.write("\r\n".getBytes());
                 }
                 break;
+            }
 
             case "RPUSH": {
                 List<String> list = DataSignatures.listKeys.computeIfAbsent(args.get(1), k -> new ArrayList<>());
@@ -231,6 +229,45 @@ public class CommandHandler {
 
                 response = "$" + id.length() + "\r\n" + id + "\r\n";
                 outputStream.write(response.getBytes());
+                break;
+
+
+            }
+            case "XRANGE": {
+
+                String key = args.get(1), start = args.get(2), end = args.get(3);
+
+                Comparator<String> comparator = (a, b) -> {
+                    String[] x = a.split("-"), y = b.split("-");
+                    int cmp = Long.compare(Long.parseLong(x[0]), Long.parseLong(y[0]));
+                    return cmp != 0 ? cmp : Long.compare(Long.parseLong(x[1]), Long.parseLong(y[1]));
+                };
+
+                List<StreamEntry> stream = DataSignatures.streams.get(key);
+                List<StreamEntry> matches;
+
+                if (stream == null) matches = List.of();
+
+                else
+                    synchronized (stream) {
+                    matches = stream.stream()
+                            .filter(e -> (start.equals("-") || comparator.compare(e.id(), start) >= 0)
+                                    && (end.equals("+") || comparator.compare(e.id(), end) <= 0))
+                            .toList();
+                }
+
+                StringBuilder result = new StringBuilder("*" + matches.size() + "\r\n");
+
+                for (StreamEntry e : matches) {
+                    result.append("*2\r\n$").append(e.id().length()).append("\r\n")
+                            .append(e.id()).append("\r\n*").append(e.fields().size() * 2).append("\r\n");
+
+                    e.fields().forEach((field, value) -> result.append("$").append(field.length())
+                            .append("\r\n").append(field).append("\r\n$")
+                            .append(value.length()).append("\r\n").append(value).append("\r\n"));
+                }
+
+                outputStream.write(result.toString().getBytes());
                 break;
             }
 
