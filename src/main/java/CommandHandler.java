@@ -451,6 +451,7 @@ public class CommandHandler {
                 case "UNWATCH": {
                     watchedKeys.clear();
                     outputStream.write("+OK\r\n".getBytes());
+                    break;
                 }
                 case "INFO": {
                         String info = "# Replication\r\n" +
