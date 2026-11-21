@@ -452,6 +452,19 @@ public class CommandHandler {
                     watchedKeys.clear();
                     outputStream.write("+OK\r\n".getBytes());
                 }
+                case "INFO": {
+                        String info = "# Replication\r\n" +
+                                "role:master\r\n" +
+                                "connected_slaves:0\r\n" +
+                                "master_replid:8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb\r\n" +
+                                "master_repl_offset:0\r\n";
+
+                        byte[] bytes = info.getBytes(StandardCharsets.UTF_8);
+                        outputStream.write(("$" + bytes.length + "\r\n").getBytes(StandardCharsets.UTF_8));
+                        outputStream.write(bytes);
+                        outputStream.write("\r\n".getBytes(StandardCharsets.UTF_8));
+                    break;
+                }
             }
         }
         outputStream.flush();
