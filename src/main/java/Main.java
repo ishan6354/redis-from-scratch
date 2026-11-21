@@ -1,14 +1,28 @@
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.PrintWriter;
 import java.net.ServerSocket;
 import java.net.Socket;
 public class Main {
-  public static void main(String[] args){ 
-    System.out.println("Logs from your program will appear here!");
+  public static void main(String[] args){
+
+       int port = 6379;
+       for (int i = 0; i < args.length; i++) {
+          switch (args[i]) {
+              case "--port":
+                  port = Integer.parseInt(args[++i]);
+                  break;
+
+              case "--replicaof":
+                  ServerConfig.isReplica = true;
+                  String[] master = args[++i].split("\\s+");
+                  ServerConfig.masterHost = master[0];
+                  ServerConfig.masterPort = Integer.parseInt(master[1]);
+                  break;
+          }
+      }
+
        ServerSocket serverSocket = null;
        Socket clientSocket = null;
-      int port = args.length >= 2 && "--port".equals(args[0]) ? Integer.parseInt(args[1]) : 6379;
+
        try {
          serverSocket = new ServerSocket(port);
          serverSocket.setReuseAddress(true);
