@@ -8,7 +8,7 @@ public class Main {
     System.out.println("Logs from your program will appear here!");
        ServerSocket serverSocket = null;
        Socket clientSocket = null;
-       int port = 6379;
+      int port = args.length >= 2 && "--port".equals(args[0]) ? Integer.parseInt(args[1]) : 6379;
        try {
          serverSocket = new ServerSocket(port);
          serverSocket.setReuseAddress(true);
