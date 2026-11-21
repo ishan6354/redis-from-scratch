@@ -498,6 +498,10 @@ public class CommandHandler {
                     outputStream.write(response.getBytes());
                     break;
                 }
+                case "WATCH": {
+                    String response = "+OK\r\n";
+                    outputStream.write(response.getBytes());
+                }
             }
         }
         outputStream.flush();
