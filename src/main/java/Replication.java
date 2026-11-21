@@ -3,17 +3,32 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 
 public class Replication {
+
     public static Socket connect(String host, int masterPort, int replicaPort)
             throws IOException {
+
         Socket socket = new Socket(host, masterPort);
+
         InputStream input = socket.getInputStream();
         OutputStream output = socket.getOutputStream();
 
+        // 1. PING
         sendCommand(output, "PING");
+        System.out.println(readLine(input));
+
+        // 2. REPLCONF listening-port
         sendCommand(output, "REPLCONF", "listening-port",
                 String.valueOf(replicaPort));
+        System.out.println(readLine(input));
+
+        // 3. REPLCONF capa
         sendCommand(output, "REPLCONF", "capa", "psync2");
+        System.out.println(readLine(input));
+
+        // 4. PSYNC
         sendCommand(output, "PSYNC", "?", "-1");
+        System.out.println(readLine(input));
+
         return socket;
     }
 
@@ -25,7 +40,6 @@ public class Replication {
 
         for (String arg : args) {
             byte[] bytes = arg.getBytes(StandardCharsets.UTF_8);
-
             command.append("$").append(bytes.length).append("\r\n");
             command.append(arg).append("\r\n");
         }
@@ -40,7 +54,7 @@ public class Replication {
         int b;
         while ((b = input.read()) != -1) {
             if (b == '\r') {
-                input.read(); // Consume \n
+                input.read();
                 break;
             }
             response.write(b);
