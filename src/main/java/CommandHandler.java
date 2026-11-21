@@ -14,8 +14,9 @@ public class CommandHandler {
         if (inTransaction[0] &&
                 !command.equals("EXEC") &&
                 !command.equals("DISCARD") &&
-                !command.equals("MULTI")) {
-
+                !command.equals("MULTI") &&
+                !command.equals("WATCH"))
+        {
             transactionQueue.add(new ArrayList<>(args));
 
              String response = "+QUEUED\r\n";
