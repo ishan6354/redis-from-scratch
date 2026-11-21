@@ -499,7 +499,9 @@ public class CommandHandler {
                     break;
                 }
                 case "WATCH": {
-                    String response = "+OK\r\n";
+                    String response;
+                    if(inTransaction[0]) {response = "-ERR WATCH inside MULTI is not allowed\r\n";outputStream.write(response.getBytes());break;}
+                    response = "+OK\r\n";
                     outputStream.write(response.getBytes());
                 }
             }
