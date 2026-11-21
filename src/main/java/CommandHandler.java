@@ -429,6 +429,7 @@ public class CommandHandler {
                         break;
                     }
                     transactionQueue.clear();
+                    watchedKeys.clear();
                     inTransaction[0] = false;
                     response = "+OK\r\n";
                     outputStream.write(response.getBytes());
