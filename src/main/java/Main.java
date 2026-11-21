@@ -2,7 +2,7 @@ import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
 public class Main {
-  public static void main(String[] args){
+  public static void main(String[] args) throws IOException {
 
        int port = 6379;
        for (int i = 0; i < args.length; i++) {
@@ -22,13 +22,20 @@ public class Main {
 
        ServerSocket serverSocket = null;
        Socket clientSocket = null;
+       Socket masterSocket = null;
+      if (ServerConfig.isReplica) {
+          masterSocket = Replication.connect(
+                  ServerConfig.masterHost,
+                  ServerConfig.masterPort,
+                  port
+          );
+      }
 
        try {
          serverSocket = new ServerSocket(port);
          serverSocket.setReuseAddress(true);
          while(true){
              clientSocket = serverSocket.accept();
-             System.out.println("New client connected");
              ConnectionThread connectionThread = new ConnectionThread(clientSocket);
              Thread thread = new Thread(connectionThread);
              thread.start();
