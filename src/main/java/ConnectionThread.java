@@ -25,9 +25,7 @@ public class ConnectionThread implements  Runnable {
                 args = RESPParser.parseCommand(inputStream);
                 CommandHandler.handle(args,outputStream,inTransaction,transactionQueue);// sends raw bytes
             }
-        } catch (IOException e) {
-            throw new RuntimeException(e);
-        } catch (InterruptedException e) {
+        } catch (IOException | InterruptedException e) {
             throw new RuntimeException(e);
         }
     }

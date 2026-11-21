@@ -484,6 +484,20 @@ public class CommandHandler {
                     inTransaction[0] = false;
                     break;
                 }
+                case "DISCARD": {
+                    String response;
+
+                    if (!inTransaction[0]) {
+                        response = "-ERR DISCARD without MULTI\r\n";
+                        outputStream.write(response.getBytes());
+                        break;
+                    }
+                    transactionQueue.clear();
+                    inTransaction[0] = false;
+                    response = "+OK\r\n";
+                    outputStream.write(response.getBytes());
+                    break;
+                }
             }
         }
         outputStream.flush();
