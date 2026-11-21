@@ -28,7 +28,7 @@ public class CommandHandler {
                 }
 
                 case "PSYNC": {
-                    String response = "+FULLRESYNC your-repl-id 0\r\n";
+                    String response = "+FULLRESYNC 8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb 0\r\n";
                     outputStream.write(response.getBytes(StandardCharsets.UTF_8));
                     break;
                 }
