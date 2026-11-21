@@ -22,6 +22,17 @@ public class CommandHandler {
                     outputStream.write("+PONG\r\n".getBytes(StandardCharsets.UTF_8));
                     break;
 
+                case "REPLCONF": {
+                    outputStream.write("+OK\r\n".getBytes(StandardCharsets.UTF_8));
+                    break;
+                }
+
+                case "PSYNC": {
+                    String response = "+FULLRESYNC your-repl-id 0\r\n";
+                    outputStream.write(response.getBytes(StandardCharsets.UTF_8));
+                    break;
+                }
+
                 case "ECHO":
                     byte[] message = args.get(1).getBytes();
                     header = "$" + message.length + "\r\n";
