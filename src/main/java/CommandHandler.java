@@ -12,7 +12,7 @@ public class CommandHandler {
         String command = args.getFirst().toUpperCase(), header;
         final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(1);
 
-        if (inTransaction[0] && !command.equals("EXEC") && !command.equals("DISCARD") && !command.equals("MULTI") && !command.equals("WATCH")) {
+        if (inTransaction[0] && !command.equals("EXEC") && !command.equals("DISCARD") && !command.equals("MULTI") && !command.equals("WATCH") && !command.equals("UNWATCH")) {
             transactionQueue.add(new ArrayList<>(args));
             String response = "+QUEUED\r\n";
             outputStream.write(response.getBytes(StandardCharsets.UTF_8));
@@ -446,6 +446,10 @@ public class CommandHandler {
                     }
                     outputStream.write("+OK\r\n".getBytes());
                     break;
+                }
+                case "UNWATCH": {
+                    watchedKeys.clear();
+                    outputStream.write("+OK\r\n".getBytes());
                 }
             }
         }
