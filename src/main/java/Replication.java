@@ -1,6 +1,11 @@
+import resources.RESPParser;
+
 import java.io.*;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
 
 public class Replication {
 
@@ -51,6 +56,26 @@ public class Replication {
         output.write(command.toString().getBytes(StandardCharsets.UTF_8));
         output.flush();
     }
+
+
+    public static void listenForCommands( InputStream input) throws IOException, InterruptedException {
+
+               while (true) {
+                List<String> command = RESPParser.parseCommand(input);
+
+                if (command == null) {
+                    break;
+                }
+                // Execute the command on replica
+                CommandHandler.handle(
+                        command,
+                        new ByteArrayOutputStream(),
+                        new boolean[]{false},
+                        new ArrayList<>(),
+                        new HashMap<>()
+                );
+            }
+        }
 
     private static String readLine(InputStream input) throws IOException {
         ByteArrayOutputStream response = new ByteArrayOutputStream();

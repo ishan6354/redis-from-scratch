@@ -29,6 +29,8 @@ public class Main {
                   ServerConfig.masterPort,
                   port
           );
+
+          Replication.listenForCommands(masterSocket);
       }
 
        try {

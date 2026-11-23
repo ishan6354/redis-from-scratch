@@ -14,12 +14,8 @@ public class ReplicationManager {
     }
 
     public static void propagateCommand(List<String> args) {
-
-        // Encode command in RESP format
         StringBuilder command = new StringBuilder();
-
         command.append("*").append(args.size()).append("\r\n");
-
         for (String arg : args) {
             byte[] bytes = arg.getBytes(StandardCharsets.UTF_8);
 
@@ -29,7 +25,6 @@ public class ReplicationManager {
 
             command.append(arg).append("\r\n");
         }
-
         byte[] commandBytes =
                 command.toString().getBytes(StandardCharsets.UTF_8);
 
