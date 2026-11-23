@@ -39,9 +39,6 @@ public class Replication {
         int length = Integer.parseInt(bulkHeader.substring(1));
         // Read RDB bytes
         byte[] rdb = input.readNBytes(length);
-        // Consume trailing CRLF
-        input.read();
-        input.read();
 
         return socket;
     }

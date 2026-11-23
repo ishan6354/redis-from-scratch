@@ -11,10 +11,6 @@ public class RESPParser {
         if (header == null) {
             return null;
         }
-        if (header.isEmpty()) {
-            throw new IOException("Unexpected empty RESP header");
-        }
-
         int numberOfArguments = Integer.parseInt(header.substring(1));
         List<String> args = new ArrayList<>();
         for (int i = 0; i < numberOfArguments; i++) {
