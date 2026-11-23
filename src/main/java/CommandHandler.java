@@ -58,6 +58,9 @@ public class CommandHandler {
                         if (expiryType.equals("EX")) ttl *= 1000;
                         scheduler.schedule(() -> DataSignatures.cache.remove(args.get(1)), ttl, TimeUnit.MILLISECONDS);
                     }
+                    if (!ServerConfig.isReplica) {
+                        ReplicationManager.propagateCommand(args);
+                    }
                     outputStream.write("+OK\r\n".getBytes(StandardCharsets.UTF_8));
                     break;
 
