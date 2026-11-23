@@ -58,14 +58,21 @@ public class Replication {
     }
 
 
-    public static void listenForCommands( InputStream input) throws IOException, InterruptedException {
+    public static void listenForCommands(Socket socket) {
 
-               while (true) {
+        try {
+            InputStream input = socket.getInputStream();
+
+            while (true) {
+
                 List<String> command = RESPParser.parseCommand(input);
 
                 if (command == null) {
                     break;
                 }
+
+                System.out.println("Received from master: " + command);
+
                 // Execute the command on replica
                 CommandHandler.handle(
                         command,
@@ -75,7 +82,11 @@ public class Replication {
                         new HashMap<>()
                 );
             }
+
+        } catch (Exception e) {
+            e.printStackTrace();
         }
+    }
 
     private static String readLine(InputStream input) throws IOException {
         ByteArrayOutputStream response = new ByteArrayOutputStream();
