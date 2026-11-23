@@ -33,10 +33,15 @@ public class Replication {
         // 4. PSYNC
         sendCommand(output, "PSYNC", "?", "-1");
         System.out.println(readLine(input));
-
-
-
-
+        // Read RDB bulk string header
+        String bulkHeader = readLine(input);
+        // Extract length
+        int length = Integer.parseInt(bulkHeader.substring(1));
+        // Read RDB bytes
+        byte[] rdb = input.readNBytes(length);
+        // Consume trailing CRLF
+        input.read();
+        input.read();
 
         return socket;
     }
