@@ -39,7 +39,6 @@ public class Replication {
         int length = Integer.parseInt(bulkHeader.substring(1));
         // Read RDB bytes
         byte[] rdb = input.readNBytes(length);
-
         return socket;
     }
 
@@ -73,12 +72,10 @@ public class Replication {
                     break;
                 }
 
-                System.out.println("Received from master: " + command);
-
                 // Execute the command on replica
                 CommandHandler.handle(
                         command,
-                        new ByteArrayOutputStream(),
+                        socket.getOutputStream(),
                         new boolean[]{false},
                         new ArrayList<>(),
                         new HashMap<>()
