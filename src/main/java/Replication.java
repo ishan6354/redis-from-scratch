@@ -29,6 +29,10 @@ public class Replication {
         sendCommand(output, "PSYNC", "?", "-1");
         System.out.println(readLine(input));
 
+
+
+
+
         return socket;
     }
 

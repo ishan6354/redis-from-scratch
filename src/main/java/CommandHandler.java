@@ -30,6 +30,17 @@ public class CommandHandler {
                 case "PSYNC": {
                     String response = "+FULLRESYNC 8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb 0\r\n";
                     outputStream.write(response.getBytes(StandardCharsets.UTF_8));
+                    byte[] emptyRDB = new byte[]{
+                            'R', 'E', 'D', 'I', 'S'
+                    };
+                    outputStream.write(
+                            ("$" + emptyRDB.length + "\r\n")
+                                    .getBytes(StandardCharsets.UTF_8)
+                    );
+                    outputStream.write(emptyRDB);
+                    outputStream.write("\r\n".getBytes(StandardCharsets.UTF_8));
+
+                    outputStream.flush();
                     break;
                 }
 
