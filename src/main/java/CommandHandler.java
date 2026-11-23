@@ -38,7 +38,6 @@ public class CommandHandler {
                                     .getBytes(StandardCharsets.UTF_8)
                     );
                     outputStream.write(emptyRDB);
-                    outputStream.write("\r\n".getBytes(StandardCharsets.UTF_8));
                     break;
                 }
 
