@@ -38,6 +38,7 @@ public class CommandHandler {
                                     .getBytes(StandardCharsets.UTF_8)
                     );
                     outputStream.write(emptyRDB);
+                    ReplicationManager.addReplica(outputStream);
                     break;
                 }
 
