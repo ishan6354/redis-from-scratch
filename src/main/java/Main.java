@@ -22,20 +22,21 @@ public class Main {
 
        ServerSocket serverSocket = null;
        Socket clientSocket = null;
-       Socket masterSocket = null;
 
 
        try {
          serverSocket = new ServerSocket(port);
          serverSocket.setReuseAddress(true);
            if (ServerConfig.isReplica) {
-               masterSocket = Replication.connect(
+
+               Socket masterSocket = Replication.connect(
                        ServerConfig.masterHost,
                        ServerConfig.masterPort,
                        port
                );
-
-               Replication.listenForCommands(masterSocket);
+               new Thread(() ->
+                       Replication.listenForCommands(masterSocket)
+               ).start();
            }
          while(true){
              clientSocket = serverSocket.accept();

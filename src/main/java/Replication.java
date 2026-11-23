@@ -75,7 +75,7 @@ public class Replication {
                 // Execute the command on replica
                 CommandHandler.handle(
                         command,
-                        socket.getOutputStream(),
+                        new ByteArrayOutputStream(),
                         new boolean[]{false},
                         new ArrayList<>(),
                         new HashMap<>()
