@@ -1,59 +1,51 @@
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
+
 public class Main {
-  public static void main(String[] args) throws IOException {
+    public static void main(String[] args) throws IOException {
+        int port = 6379;
 
-       int port = 6379;
-       for (int i = 0; i < args.length; i++) {
-          switch (args[i]) {
-              case "--port":
-                  port = Integer.parseInt(args[++i]);
-                  break;
+        for (int i = 0; i < args.length; i++) {
+            switch (args[i]) {
+                case "--port":
+                    port = Integer.parseInt(args[++i]);
+                    break;
+                case "--replicaof":
+                    ServerConfig.isReplica = true;
+                    String[] master = args[++i].split("\\s+");
+                    ServerConfig.masterHost = master[0];
+                    ServerConfig.masterPort = Integer.parseInt(master[1]);
+                    break;
+            }
+        }
 
-              case "--replicaof":
-                  ServerConfig.isReplica = true;
-                  String[] master = args[++i].split("\\s+");
-                  ServerConfig.masterHost = master[0];
-                  ServerConfig.masterPort = Integer.parseInt(master[1]);
-                  break;
-          }
-      }
+        ServerSocket serverSocket = null;
+        Socket clientSocket = null;
 
-       ServerSocket serverSocket = null;
-       Socket clientSocket = null;
+        try {
+            serverSocket = new ServerSocket(port);
+            serverSocket.setReuseAddress(true);
 
+            if (ServerConfig.isReplica) {
+                Socket masterSocket = Replication.connect(
+                        ServerConfig.masterHost, ServerConfig.masterPort, port);
 
-       try {
-         serverSocket = new ServerSocket(port);
-         serverSocket.setReuseAddress(true);
-           if (ServerConfig.isReplica) {
+                new Thread(() -> Replication.listenForCommands(masterSocket)).start();
+            }
 
-               Socket masterSocket = Replication.connect(
-                       ServerConfig.masterHost,
-                       ServerConfig.masterPort,
-                       port
-               );
-               new Thread(() ->
-                       Replication.listenForCommands(masterSocket)
-               ).start();
-           }
-         while(true){
-             clientSocket = serverSocket.accept();
-             ConnectionThread connectionThread = new ConnectionThread(clientSocket);
-             Thread thread = new Thread(connectionThread);
-             thread.start();
-         }
-       } catch (IOException e) {
-         System.out.println("IOException: " + e.getMessage());
-       } finally {
-         try {
-           if (clientSocket != null) {
-             clientSocket.close();
-           }
-         } catch (IOException e) {
-           System.out.println("IOException: " + e.getMessage());
-         }
-       }
-  }
+            while (true) {
+                clientSocket = serverSocket.accept();
+                new Thread(new ConnectionThread(clientSocket)).start();
+            }
+        } catch (IOException e) {
+            System.out.println("IOException: " + e.getMessage());
+        } finally {
+            try {
+                if (clientSocket != null) clientSocket.close();
+            } catch (IOException e) {
+                System.out.println("IOException: " + e.getMessage());
+            }
+        }
+    }
 }

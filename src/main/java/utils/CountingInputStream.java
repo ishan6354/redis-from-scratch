@@ -1,11 +1,10 @@
-package resources;
+package utils;
 
-import java.io.FilterInputStream;
-import java.io.IOException;
-import java.io.InputStream;
+import java.io.*;
 
 public class CountingInputStream extends FilterInputStream {
-    private long count = 0;
+    private long count;
+
     public CountingInputStream(InputStream input) {
         super(input);
     }
@@ -13,23 +12,15 @@ public class CountingInputStream extends FilterInputStream {
     @Override
     public int read() throws IOException {
         int b = super.read();
-
-        if (b != -1) {
-            count++;
-        }
-
+        if (b != -1) count++;
         return b;
     }
 
     @Override
     public int read(byte[] b, int off, int len) throws IOException {
-        int bytesRead = super.read(b, off, len);
-
-        if (bytesRead > 0) {
-            count += bytesRead;
-        }
-
-        return bytesRead;
+        int n = super.read(b, off, len);
+        if (n > 0) count += n;
+        return n;
     }
 
     public long getCount() {
