@@ -1,5 +1,5 @@
+import resources.CountingInputStream;
 import resources.RESPParser;
-
 import java.io.*;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
@@ -9,6 +9,8 @@ import java.util.List;
 
 public class Replication {
 
+    private static long replicationOffset = 0;
+
     public static Socket connect(String host, int masterPort, int replicaPort)
             throws IOException {
 
@@ -16,6 +18,7 @@ public class Replication {
 
         InputStream input = socket.getInputStream();
         OutputStream output = socket.getOutputStream();
+
 
         // 1. PING
         sendCommand(output, "PING");
@@ -58,21 +61,36 @@ public class Replication {
         output.flush();
     }
 
-
     public static void listenForCommands(Socket socket) {
-
         try {
-            InputStream input = socket.getInputStream();
-
+            CountingInputStream input = new CountingInputStream(socket.getInputStream());
+            OutputStream output = socket.getOutputStream();
             while (true) {
-
                 List<String> command = RESPParser.parseCommand(input);
 
                 if (command == null) {
                     break;
                 }
 
-                // Execute the command on replica
+                replicationOffset = input.getCount();
+
+                if (command.get(0).equalsIgnoreCase("REPLCONF")
+                        && command.size() >= 3
+                        && command.get(1).equalsIgnoreCase("GETACK")) {
+
+                    String response =
+                            "*3\r\n" +
+                                    "$8\r\nREPLCONF\r\n" +
+                                    "$3\r\nACK\r\n" +
+                                    "$" + String.valueOf(replicationOffset).length() + "\r\n" +
+                                    replicationOffset + "\r\n";
+
+                    output.write(response.getBytes(StandardCharsets.UTF_8));
+                    output.flush();
+
+                    continue;
+                }
+
                 CommandHandler.handle(
                         command,
                         new ByteArrayOutputStream(),
