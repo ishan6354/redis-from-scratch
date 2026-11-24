@@ -22,13 +22,15 @@ public class CommandHandler {
                     break;
 
                 case "REPLCONF":
-                    outputStream.write("+OK\r\n".getBytes(StandardCharsets.UTF_8));
+
                     if (args.get(1).equalsIgnoreCase("ACK")) {
                         ReplicationManager.acknowledge(
                                 outputStream,
                                 Long.parseLong(args.get(2))
                         );
+                        break;
                     }
+                    outputStream.write("+OK\r\n".getBytes(StandardCharsets.UTF_8));
                     break;
 
                 case "PSYNC":
