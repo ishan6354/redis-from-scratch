@@ -8,9 +8,6 @@ import java.util.HashMap;
 import java.util.List;
 
 public class Replication {
-
-    private static long replicationOffset = 0;
-
     public static Socket connect(String host, int masterPort, int replicaPort)
             throws IOException {
 
@@ -65,14 +62,14 @@ public class Replication {
         try {
             CountingInputStream input = new CountingInputStream(socket.getInputStream());
             OutputStream output = socket.getOutputStream();
+            long replicationOffset=0;
             while (true) {
+                replicationOffset = input.getCount();
                 List<String> command = RESPParser.parseCommand(input);
 
                 if (command == null) {
                     break;
                 }
-
-                replicationOffset = input.getCount();
 
                 if (command.get(0).equalsIgnoreCase("REPLCONF")
                         && command.get(1).equalsIgnoreCase("GETACK")) {
@@ -81,9 +78,9 @@ public class Replication {
                             "*3\r\n" +
                                     "$8\r\nREPLCONF\r\n" +
                                     "$3\r\nACK\r\n" +
-//                                    "$" + String.valueOf(replicationOffset).length() + "\r\n" +
-//                                    replicationOffset + "\r\n";
-                                    "$"+ String.valueOf(1) +"\r\n"+String.valueOf(0) +"\r\n";
+                                    "$" + String.valueOf(replicationOffset).length() + "\r\n" +
+                                    replicationOffset + "\r\n";
+
 
 
                     output.write(response.getBytes(StandardCharsets.UTF_8));
