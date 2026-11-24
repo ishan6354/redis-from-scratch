@@ -451,16 +451,17 @@ public class CommandHandler {
                     long offset = ReplicationManager.getMasterOffset();
 
                     ReplicationManager.propagateCommand(
-                            List.of("REPLCONF", "GETACK", "*")
+                            List.of("REPLCONF", "GETACK", "*"), false
                     );
 
                     try {
                         int count = ReplicationManager.waitForReplicas(offset, required, timeout);
-                        outputStream.write( (":" + count + "\r\n").getBytes(StandardCharsets.UTF_8));
+                        outputStream.write((":" + count + "\r\n").getBytes(StandardCharsets.UTF_8));
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                         outputStream.write((":0\r\n").getBytes(StandardCharsets.UTF_8));
                     }
+
                     break;
                 }
             }

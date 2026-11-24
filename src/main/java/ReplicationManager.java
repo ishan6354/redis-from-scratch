@@ -17,6 +17,10 @@ public class ReplicationManager {
     }
 
     public static void propagateCommand(List<String> args) {
+        propagateCommand(args, true);
+    }
+
+    public static void propagateCommand(List<String> args, boolean updateOffset) {
         StringBuilder command = new StringBuilder("*").append(args.size()).append("\r\n");
 
         for (String arg : args) {
@@ -27,8 +31,10 @@ public class ReplicationManager {
 
         byte[] commandBytes = command.toString().getBytes(StandardCharsets.UTF_8);
 
-        synchronized (ReplicationManager.class) {
-            masterOffset += commandBytes.length;
+        if (updateOffset) {
+            synchronized (ReplicationManager.class) {
+                masterOffset += commandBytes.length;
+            }
         }
 
         for (OutputStream replica : replicas) {
