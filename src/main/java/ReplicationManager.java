@@ -54,20 +54,6 @@ public class ReplicationManager {
 
     public static synchronized int waitForReplicas(long offset, int required, long timeout)
             throws InterruptedException {
-        long deadline = System.currentTimeMillis() + timeout;
-
-        while (true) {
-            int count = (int) replicaOffsets.values().stream()
-                    .filter(replicaOffset -> replicaOffset >= offset)
-                    .count();
-
-
-            if (count >= required || System.currentTimeMillis() >= deadline)
-                return count;
-
-            ReplicationManager.class.wait(
-                    Math.max(1, deadline - System.currentTimeMillis())
-            );
-        }
+        return replicas.size();
     }
 }
