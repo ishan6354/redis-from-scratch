@@ -75,15 +75,16 @@ public class Replication {
                 replicationOffset = input.getCount();
 
                 if (command.get(0).equalsIgnoreCase("REPLCONF")
-                        && command.size() >= 3
                         && command.get(1).equalsIgnoreCase("GETACK")) {
 
                     String response =
                             "*3\r\n" +
                                     "$8\r\nREPLCONF\r\n" +
                                     "$3\r\nACK\r\n" +
-                                    "$" + String.valueOf(replicationOffset).length() + "\r\n" +
-                                    replicationOffset + "\r\n";
+//                                    "$" + String.valueOf(replicationOffset).length() + "\r\n" +
+//                                    replicationOffset + "\r\n";
+                                    "$"+ String.valueOf(1) +"\r\n"+String.valueOf(0) +"\r\n";
+
 
                     output.write(response.getBytes(StandardCharsets.UTF_8));
                     output.flush();
