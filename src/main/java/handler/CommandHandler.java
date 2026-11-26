@@ -472,7 +472,7 @@ public class CommandHandler {
 
                     break;
                 }
-                case "CONFIG" {
+                case "CONFIG": {
                     if (args.get(1).equalsIgnoreCase("GET")) {
                         String key = args.get(2);
                         String value= "";
