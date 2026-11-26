@@ -1,3 +1,11 @@
+package handler;
+
+import config.RDBConfig;
+import config.ServerConfig;
+import replication.ReplicationManager;
+import storage.DataSignatures;
+import storage.StreamEntry;
+
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -435,7 +443,7 @@ public class CommandHandler {
                 case "INFO": {
                     String role = ServerConfig.isReplica ? "slave" : "master";
                     String info = args.contains("replication")
-                            ? "# Replication\r\nrole:" + role + "\r\nconnected_slaves:0\r\n"
+                            ? "# replication.Replication\r\nrole:" + role + "\r\nconnected_slaves:0\r\n"
                             + "master_replid:8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb\r\nmaster_repl_offset:0\r\n"
                             : "";
                     byte[] bytes = info.getBytes(StandardCharsets.UTF_8);
@@ -463,6 +471,24 @@ public class CommandHandler {
                     }
 
                     break;
+                }
+                case "CONFIG" {
+                    if (args.get(1).equalsIgnoreCase("GET")) {
+                        String key = args.get(2);
+                        String value= "";
+                        String response;
+                        if(key.equals(RDBConfig.getDir())) value = RDBConfig.getDir();
+                        if(key.equals(RDBConfig.getDbfilename())) value = RDBConfig.getDbfilename();
+                        if (value.isEmpty()) {
+                            outputStream.write(("*0\r\n").getBytes(StandardCharsets.UTF_8));
+                        }
+
+                        response =  "*2\r\n"
+                                + "$" + key.length() + "\r\n" + key + "\r\n"
+                                + "$" + value.getBytes(StandardCharsets.UTF_8).length
+                                + "\r\n" + value + "\r\n";
+                        outputStream.write(response.getBytes());
+                    }
                 }
             }
         }

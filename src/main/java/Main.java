@@ -1,3 +1,7 @@
+import config.ServerConfig;
+import replication.Replication;
+import server.ConnectionThread;
+import config.RDBConfig;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -17,6 +21,10 @@ public class Main {
                     ServerConfig.masterHost = master[0];
                     ServerConfig.masterPort = Integer.parseInt(master[1]);
                     break;
+                case "--dir":
+                    RDBConfig.setDir(args[++i]);
+                case "--dbfilename":
+                    RDBConfig.setDbfilename(args[++i]);
             }
         }
 

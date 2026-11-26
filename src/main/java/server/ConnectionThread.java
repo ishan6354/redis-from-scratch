@@ -1,12 +1,16 @@
+package server;
+
 import utils.RESPParser;
+import handler.CommandHandler;
 import java.io.*;
 import java.net.Socket;
 import java.util.*;
 
+
 public class ConnectionThread implements Runnable {
     Socket clientSocket;
 
-    ConnectionThread(Socket clientSocket) {
+    public ConnectionThread(Socket clientSocket) {
         this.clientSocket = clientSocket;
     }
 
