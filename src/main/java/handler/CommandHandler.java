@@ -477,8 +477,8 @@ public class CommandHandler {
                         String key = args.get(2);
                         String value= "";
                         String response;
-                        if(key.equals(RDBConfig.getDir())) value = RDBConfig.getDir();
-                        if(key.equals(RDBConfig.getDbfilename())) value = RDBConfig.getDbfilename();
+                        if(key.equals("dir")) value = RDBConfig.getDir();
+                        if(key.equals("dbfilename")) value = RDBConfig.getDbfilename();
                         if (value.isEmpty()) {
                             outputStream.write(("*0\r\n").getBytes(StandardCharsets.UTF_8));
                         }

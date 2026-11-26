@@ -23,8 +23,10 @@ public class Main {
                     break;
                 case "--dir":
                     RDBConfig.setDir(args[++i]);
+                    break;
                 case "--dbfilename":
                     RDBConfig.setDbfilename(args[++i]);
+                    break;
             }
         }
 
