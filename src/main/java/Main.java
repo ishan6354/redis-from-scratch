@@ -2,6 +2,9 @@ import config.ServerConfig;
 import replication.Replication;
 import server.ConnectionThread;
 import config.RDBConfig;
+import storage.DataSignatures;
+import utils.RDBReader;
+
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -29,6 +32,10 @@ public class Main {
                     break;
             }
         }
+        String path = RDBConfig.getDir()
+                + "/" + RDBConfig.getDbfilename();
+
+        RDBReader.load(path, DataSignatures.cache);
 
         ServerSocket serverSocket = null;
         Socket clientSocket = null;
