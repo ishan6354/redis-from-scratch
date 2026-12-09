@@ -5,11 +5,13 @@ import config.ServerConfig;
 import replication.ReplicationManager;
 import storage.DataSignatures;
 import storage.StreamEntry;
+import utils.globtoRegex;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.regex.Pattern;
 
 public class CommandHandler {
 
@@ -489,7 +491,45 @@ public class CommandHandler {
                                 + "\r\n" + value + "\r\n";
                         outputStream.write(response.getBytes());
                     }
+                    break;
                 }
+                case "KEYS": {
+                    String pattern = args.get(1);
+
+                    Set<String> keys = new HashSet<>(DataSignatures.cache.keySet());
+
+                    // Include stream keys too
+                    keys.addAll(DataSignatures.streams.keySet());
+
+                    Pattern regex = Pattern.compile(globtoRegex.globToRegex(pattern));
+
+                    List<String> matchingKeys = new ArrayList<>();
+
+                    for (String key : keys) {
+                        if (regex.matcher(key).matches()) {
+                            matchingKeys.add(key);
+                        }
+                    }
+
+                    StringBuilder response = new StringBuilder();
+
+                    // RESP array header
+                    response.append("*").append(matchingKeys.size()).append("\r\n");
+
+                    // RESP bulk strings
+                    for (String key : matchingKeys) {
+                        byte[] bytes = key.getBytes(StandardCharsets.UTF_8);
+
+                        response.append("$").append(bytes.length).append("\r\n");
+                        response.append(key).append("\r\n");
+                    }
+
+                    outputStream.write(response.toString().getBytes(StandardCharsets.UTF_8));
+                    outputStream.flush();
+
+                    break;
+                }
+
             }
         }
         outputStream.flush();
