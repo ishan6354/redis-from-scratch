@@ -396,7 +396,7 @@ public class CommandHandler {
                     }
                     boolean modified = false;
                     for (var entry : watchedKeys.entrySet())
-                        if (DataSignatures.keyVersions.getOrDefault(entry.getKey(), 0L) != entry.getValue()) {
+                        if (!Objects.equals(DataSignatures.keyVersions.getOrDefault(entry.getKey(), 0L), entry.getValue())) {
                             modified = true;
                             break;
                         }
@@ -477,29 +477,45 @@ public class CommandHandler {
                 case "CONFIG": {
                     if (args.get(1).equalsIgnoreCase("GET")) {
                         String key = args.get(2);
-                        String value= "";
-                        String response;
-                        if(key.equals("dir")) value = RDBConfig.getDir();
-                        if(key.equals("dbfilename")) value = RDBConfig.getDbfilename();
-                        if (value.isEmpty()) {
-                            outputStream.write(("*0\r\n").getBytes(StandardCharsets.UTF_8));
+                        String value = "";
+                        switch (key.toLowerCase()) {
+                            case "dir":
+                                value = RDBConfig.getDir();
+                                break;
+                            case "dbfilename":
+                                value = RDBConfig.getDbfilename();
+                                break;
+                            case "appendonly":
+                                value = "no";
+                                break;
+                            case "appenddirname":
+                                value = "appendonlydir";
+                                break;
+                            case "appendfilename":
+                                value = "appendonly.aof";
+                                break;
+                            case "appendfsync":
+                                value = "everysec";
+                                break;
                         }
 
-                        response =  "*2\r\n"
+                        String response = "*2\r\n"
                                 + "$" + key.length() + "\r\n" + key + "\r\n"
                                 + "$" + value.getBytes(StandardCharsets.UTF_8).length
                                 + "\r\n" + value + "\r\n";
-                        outputStream.write(response.getBytes());
+
+                        outputStream.write(response.getBytes(StandardCharsets.UTF_8));
                     }
                     break;
                 }
+
                 case "KEYS": {
                     String pattern = args.get(1);
+                    Set<String> keys = new HashSet<>();
 
-                    Set<String> keys = new HashSet<>(DataSignatures.cache.keySet());
-
-                    // Include stream keys too
+                    keys.addAll(DataSignatures.cache.keySet());
                     keys.addAll(DataSignatures.streams.keySet());
+                    keys.addAll(DataSignatures.listKeys.keySet());
 
                     Pattern regex = Pattern.compile(globtoRegex.globToRegex(pattern));
 
