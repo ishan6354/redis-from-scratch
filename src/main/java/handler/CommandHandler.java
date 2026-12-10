@@ -884,6 +884,29 @@ public class CommandHandler {
 
                     break;
                 }
+
+                case "ZRANK": {
+                    String key = args.get(1);
+                    String member = args.get(2);
+
+                    SortedSetEntries sortedSet =
+                            DataSignatures.sortedSets.get(key);
+
+                    Integer rank = sortedSet == null
+                            ? null
+                            : sortedSet.rank(member);
+
+                    if (rank == null) {
+                        outputStream.write("$-1\r\n".getBytes(StandardCharsets.UTF_8));
+                    } else {
+                        outputStream.write(
+                                (":" + rank + "\r\n")
+                                        .getBytes(StandardCharsets.UTF_8)
+                        );
+                    }
+
+                    break;
+                }
             }
         }
 
