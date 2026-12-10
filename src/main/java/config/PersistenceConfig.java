@@ -14,7 +14,15 @@ public class PersistenceConfig {
     private static String appendfilename = "appendonly.aof";
     private static String appendfsync = "everysec";
 
+    private static boolean replaying = false;
 
+    public static boolean isReplaying() {
+        return replaying;
+    }
+
+    public static void setReplaying(boolean value) {
+        replaying = value;
+    }
     // DIR
     public static String getDir() {
         return dir;

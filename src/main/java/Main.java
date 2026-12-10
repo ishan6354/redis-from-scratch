@@ -3,6 +3,7 @@ import replication.Replication;
 import server.ConnectionThread;
 import config.PersistenceConfig;
 import storage.DataSignatures;
+import utils.AOFReader;
 import utils.RDBReader;
 
 import java.io.IOException;
@@ -55,23 +56,38 @@ public class Main {
                     break;
             }
         }
-        String path = PersistenceConfig.getDir()
-                + "/" + PersistenceConfig.getDbfilename();
-
-        RDBReader.load(path, DataSignatures.cache);
-
         if (PersistenceConfig.getAppendonly().equalsIgnoreCase("yes")) {
-            Path dir = Path.of(PersistenceConfig.getDir(), PersistenceConfig.getAppenddirname());
+
+            Path dir = Path.of(
+                    PersistenceConfig.getDir(),
+                    PersistenceConfig.getAppenddirname()
+            );
+
             Files.createDirectories(dir);
 
             String filename = PersistenceConfig.getAppendfilename();
 
-            Files.createFile(dir.resolve(filename + ".1.incr.aof"));
+            Path manifest = dir.resolve(filename + ".manifest");
 
-            Files.writeString(
-                    dir.resolve(filename + ".manifest"),
-                    "file " + filename + ".1.incr.aof seq 1 type i\n"
-            );
+            if (!Files.exists(manifest)) {
+
+                String aofFilename = filename + ".1.incr.aof";
+
+                Files.createFile(dir.resolve(aofFilename));
+
+                Files.writeString(
+                        manifest,
+                        "file " + aofFilename + " seq 1 type i\n"
+                );
+            }
+            AOFReader.load();
+
+        } else {
+
+            String path = PersistenceConfig.getDir()
+                    + "/" + PersistenceConfig.getDbfilename();
+
+            RDBReader.load(path, DataSignatures.cache);
         }
 
 

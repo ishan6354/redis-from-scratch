@@ -12,7 +12,7 @@ public class AOFWriter {
 
     public static void append(List<String> args) throws IOException {
 
-        if (!PersistenceConfig.getAppendonly().equalsIgnoreCase("yes"))
+        if (!PersistenceConfig.getAppendonly().equalsIgnoreCase("yes")||PersistenceConfig.isReplaying())
             return;
 
         Path dir = Path.of(

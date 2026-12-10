@@ -73,7 +73,7 @@ public class CommandHandler {
 
                     AOFWriter.append(args);
 
-                    if (!ServerConfig.isReplica)
+                    if (!ServerConfig.isReplica && !PersistenceConfig.isReplaying())
                         ReplicationManager.propagateCommand(args);
 
                     outputStream.write("+OK\r\n".getBytes(StandardCharsets.UTF_8));
@@ -546,7 +546,7 @@ public class CommandHandler {
                         // Persist only after successful increment.
                         AOFWriter.append(args);
 
-                        if (!ServerConfig.isReplica)
+                        if (!ServerConfig.isReplica && !PersistenceConfig.isReplaying())
                             ReplicationManager.propagateCommand(args);
 
                         outputStream.write((":" + val + "\r\n").getBytes());
