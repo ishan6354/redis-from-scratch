@@ -8,6 +8,8 @@ import utils.RDBReader;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 public class Main {
     public static void main(String[] args) throws IOException {
@@ -57,6 +59,9 @@ public class Main {
                 + "/" + PersistenceConfig.getDbfilename();
 
         RDBReader.load(path, DataSignatures.cache);
+
+        if (PersistenceConfig.getAppendonly().equalsIgnoreCase("yes"))
+            Files.createDirectories(Path.of(PersistenceConfig.getDir(), PersistenceConfig.getAppenddirname()));
 
         ServerSocket serverSocket = null;
         Socket clientSocket = null;
