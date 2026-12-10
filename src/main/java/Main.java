@@ -18,17 +18,38 @@ public class Main {
                 case "--port":
                     port = Integer.parseInt(args[++i]);
                     break;
+
                 case "--replicaof":
                     ServerConfig.isReplica = true;
                     String[] master = args[++i].split("\\s+");
                     ServerConfig.masterHost = master[0];
                     ServerConfig.masterPort = Integer.parseInt(master[1]);
                     break;
+
+                // RDB
                 case "--dir":
                     PersistenceConfig.setDir(args[++i]);
                     break;
+
                 case "--dbfilename":
                     PersistenceConfig.setDbfilename(args[++i]);
+                    break;
+
+                // AOF
+                case "--appendonly":
+                    PersistenceConfig.setAppendonly(args[++i]);
+                    break;
+
+                case "--appenddirname":
+                    PersistenceConfig.setAppenddirname(args[++i]);
+                    break;
+
+                case "--appendfilename":
+                    PersistenceConfig.setAppendfilename(args[++i]);
+                    break;
+
+                case "--appendfsync":
+                    PersistenceConfig.setAppendfsync(args[++i]);
                     break;
             }
         }
