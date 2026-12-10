@@ -953,6 +953,33 @@ public class CommandHandler {
 
                     break;
                 }
+                case "ZSCORE": {
+                    String key = args.get(1);
+                    String member = args.get(2);
+
+                    SortedSetEntries sortedSet =
+                            DataSignatures.sortedSets.get(key);
+
+                    Double score = sortedSet == null
+                            ? null
+                            : sortedSet.getScore(member);
+
+                    if (score == null) {
+                        outputStream.write(
+                                "$-1\r\n".getBytes(StandardCharsets.UTF_8)
+                        );
+                    } else {
+                        String value = String.valueOf(score);
+
+                        outputStream.write(
+                                ("$" + value.getBytes(StandardCharsets.UTF_8).length
+                                        + "\r\n" + value + "\r\n")
+                                        .getBytes(StandardCharsets.UTF_8)
+                        );
+                    }
+
+                    break;
+                }
             }
         }
 
