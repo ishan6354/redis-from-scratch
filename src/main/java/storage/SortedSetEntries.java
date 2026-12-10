@@ -97,13 +97,7 @@ public class SortedSetEntries {
         if (score == null) {
             return false;
         }
-
         SearchbyScore.remove(new SetEntry(member, score));
-
         return true;
-    }
-
-    public List<SetEntry> getAll() {
-        return new ArrayList<>(SearchbyScore);
     }
 }

@@ -980,6 +980,29 @@ public class CommandHandler {
 
                     break;
                 }
+                case "ZREM": {
+                    String key = args.get(1);
+
+                    SortedSetEntries sortedSet =
+                            DataSignatures.sortedSets.get(key);
+
+                    int removed = 0;
+
+                    if (sortedSet != null) {
+                        for (int i = 2; i < args.size(); i++) {
+                            if (sortedSet.remove(args.get(i))) {
+                                removed++;
+                            }
+                        }
+                    }
+
+                    outputStream.write(
+                            (":" + removed + "\r\n")
+                                    .getBytes(StandardCharsets.UTF_8)
+                    );
+
+                    break;
+                }
             }
         }
 
