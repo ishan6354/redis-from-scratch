@@ -1,7 +1,7 @@
 import config.ServerConfig;
 import replication.Replication;
 import server.ConnectionThread;
-import config.RDBConfig;
+import config.PersistenceConfig;
 import storage.DataSignatures;
 import utils.RDBReader;
 
@@ -25,15 +25,15 @@ public class Main {
                     ServerConfig.masterPort = Integer.parseInt(master[1]);
                     break;
                 case "--dir":
-                    RDBConfig.setDir(args[++i]);
+                    PersistenceConfig.setDir(args[++i]);
                     break;
                 case "--dbfilename":
-                    RDBConfig.setDbfilename(args[++i]);
+                    PersistenceConfig.setDbfilename(args[++i]);
                     break;
             }
         }
-        String path = RDBConfig.getDir()
-                + "/" + RDBConfig.getDbfilename();
+        String path = PersistenceConfig.getDir()
+                + "/" + PersistenceConfig.getDbfilename();
 
         RDBReader.load(path, DataSignatures.cache);
 

@@ -1,6 +1,6 @@
 package handler;
 
-import config.RDBConfig;
+import config.PersistenceConfig;
 import config.ServerConfig;
 import replication.ReplicationManager;
 import storage.DataSignatures;
@@ -480,22 +480,22 @@ public class CommandHandler {
                         String value = "";
                         switch (key.toLowerCase()) {
                             case "dir":
-                                value = (RDBConfig.getDir()!= null)?RDBConfig.getDir(): "/app" ;
+                                value =  PersistenceConfig.getDir() ;
                                 break;
                             case "dbfilename":
-                                value = RDBConfig.getDbfilename();
+                                value = PersistenceConfig.getDbfilename();
                                 break;
                             case "appendonly":
-                                value = "no";
+                                value = PersistenceConfig.getAppendonly();
                                 break;
                             case "appenddirname":
-                                value = "appendonlydir";
+                                value = PersistenceConfig.getAppenddirname();
                                 break;
                             case "appendfilename":
-                                value = "appendonly.aof";
+                                value = PersistenceConfig.getAppendfilename();
                                 break;
                             case "appendfsync":
-                                value = "everysec";
+                                value = PersistenceConfig.getAppendfsync();
                                 break;
                         }
 
