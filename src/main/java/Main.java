@@ -60,8 +60,12 @@ public class Main {
 
         RDBReader.load(path, DataSignatures.cache);
 
-        if (PersistenceConfig.getAppendonly().equalsIgnoreCase("yes"))
-            Files.createDirectories(Path.of(PersistenceConfig.getDir(), PersistenceConfig.getAppenddirname()));
+        if (PersistenceConfig.getAppendonly().equalsIgnoreCase("yes")) {
+            Path dir = Path.of(PersistenceConfig.getDir(), PersistenceConfig.getAppenddirname());
+            Files.createDirectories(dir);
+            Files.createFile(dir.resolve(PersistenceConfig.getAppendfilename() + ".1.incr.aof"));
+        }
+
 
         ServerSocket serverSocket = null;
         Socket clientSocket = null;
