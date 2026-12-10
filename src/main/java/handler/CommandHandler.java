@@ -840,6 +840,29 @@ public class CommandHandler {
 
                     break;
                 }
+
+                case "UNSUBSCRIBE": {
+
+                    String channel = args.get(1);
+
+                    DataSignatures.unsubscribe(outputStream, channel);
+
+                    int count = DataSignatures.clientSubscriptions
+                            .getOrDefault(outputStream, Set.of())
+                            .size();
+
+                    String response =
+                            "*3\r\n" +
+                                    "$11\r\nunsubscribe\r\n" +
+                                    "$" + channel.getBytes(StandardCharsets.UTF_8).length + "\r\n" +
+                                    channel + "\r\n" +
+                                    ":" + count + "\r\n";
+
+                    outputStream.write(response.getBytes(StandardCharsets.UTF_8));
+                    outputStream.flush();
+
+                    break;
+                }
             }
         }
 

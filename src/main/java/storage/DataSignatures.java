@@ -36,4 +36,28 @@ public class DataSignatures {
         clientSubscriptions
                 .computeIfAbsent(client, k -> ConcurrentHashMap.newKeySet())
                 .add(channel);
-    }}
+    }
+
+    public static void unsubscribe(OutputStream client, String channel) {
+
+        Set<OutputStream> clients = subscriptions.get(channel);
+
+        if (clients != null) {
+            clients.remove(client);
+
+            if (clients.isEmpty()) {
+                subscriptions.remove(channel, clients);
+            }
+        }
+
+        Set<String> channels = clientSubscriptions.get(client);
+
+        if (channels != null) {
+            channels.remove(channel);
+
+            if (channels.isEmpty()) {
+                clientSubscriptions.remove(client, channels);
+            }
+        }
+    }
+}
