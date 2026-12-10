@@ -4,6 +4,7 @@ import config.PersistenceConfig;
 import config.ServerConfig;
 import replication.ReplicationManager;
 import storage.DataSignatures;
+import storage.SortedSetEntries;
 import storage.StreamEntry;
 import utils.AOFWriter;
 import utils.globtoRegex;
@@ -860,6 +861,26 @@ public class CommandHandler {
 
                     outputStream.write(response.getBytes(StandardCharsets.UTF_8));
                     outputStream.flush();
+
+                    break;
+                }
+
+                case "ZADD": {
+                    String key = args.get(1);
+                    double score = Double.parseDouble(args.get(2));
+                    String member = args.get(3);
+
+                    SortedSetEntries sortedSet =
+                            DataSignatures.sortedSets.computeIfAbsent(
+                                    key, k -> new SortedSetEntries()
+                            );
+
+                    int added = sortedSet.add(score, member);
+
+                    outputStream.write(
+                            (":" + added + "\r\n")
+                                    .getBytes(StandardCharsets.UTF_8)
+                    );
 
                     break;
                 }

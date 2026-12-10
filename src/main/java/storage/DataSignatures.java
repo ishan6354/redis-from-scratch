@@ -12,6 +12,8 @@ public class DataSignatures {
     public static final Map<String, List<String>> listKeys = new ConcurrentHashMap<>();
     public static final Map<String, List<StreamEntry>> streams = new ConcurrentHashMap<>();
     public static Map<String, Long> keyVersions = new ConcurrentHashMap<>();
+    public static Map<String, SortedSetEntries> sortedSets =
+            new ConcurrentHashMap<>();
 
     public static void markModified(String key) {
         if (keyVersions.containsKey(key)) {
