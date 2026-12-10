@@ -51,9 +51,27 @@ public class CommandHandler {
         } else {
             switch (command) {
 
-                case "PING":
-                    outputStream.write("+PONG\r\n".getBytes(StandardCharsets.UTF_8));
+                case "PING": {
+
+                    if (DataSignatures.clientSubscriptions.containsKey(outputStream)) {
+
+                        String message = args.size() > 1 ? args.get(1) : "";
+
+                        String response =
+                                "*2\r\n" +
+                                        "$4\r\npong\r\n" +
+                                        "$" + message.getBytes(StandardCharsets.UTF_8).length + "\r\n" +
+                                        message + "\r\n";
+
+                        outputStream.write(response.getBytes(StandardCharsets.UTF_8));
+                        outputStream.flush();
+
+                    } else {
+                        outputStream.write("+PONG\r\n".getBytes(StandardCharsets.UTF_8));
+                    }
+
                     break;
+                }
 
                 case "REPLCONF":
 
