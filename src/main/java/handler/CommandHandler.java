@@ -480,7 +480,7 @@ public class CommandHandler {
                         String value = "";
                         switch (key.toLowerCase()) {
                             case "dir":
-                                value = (RDBConfig.getDir()!= null)?RDBConfig.getDir(): "/path" ;
+                                value = (RDBConfig.getDir()!= null)?RDBConfig.getDir(): "/app" ;
                                 break;
                             case "dbfilename":
                                 value = RDBConfig.getDbfilename();
