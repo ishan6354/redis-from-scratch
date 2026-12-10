@@ -63,7 +63,15 @@ public class Main {
         if (PersistenceConfig.getAppendonly().equalsIgnoreCase("yes")) {
             Path dir = Path.of(PersistenceConfig.getDir(), PersistenceConfig.getAppenddirname());
             Files.createDirectories(dir);
-            Files.createFile(dir.resolve(PersistenceConfig.getAppendfilename() + ".1.incr.aof"));
+
+            String filename = PersistenceConfig.getAppendfilename();
+
+            Files.createFile(dir.resolve(filename + ".1.incr.aof"));
+
+            Files.writeString(
+                    dir.resolve(filename + ".manifest"),
+                    "file " + filename + ".1.incr.aof seq 1 type i\n"
+            );
         }
 
 
