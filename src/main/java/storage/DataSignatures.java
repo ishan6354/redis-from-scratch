@@ -21,20 +21,19 @@ public class DataSignatures {
         }
     }
 
-    public static Map<String, Set<OutputStream>> subscriptions = new ConcurrentHashMap<>();
+    public static final Map<String, Set<OutputStream>> subscriptions =
+            new ConcurrentHashMap<>();
 
-    // Client -> Channels subscribed to by that client
-    public static Map<OutputStream, Set<String>> clientSubscriptions = new ConcurrentHashMap<>();
+    public static final Map<OutputStream, Set<String>> clientSubscriptions =
+            new ConcurrentHashMap<>();
 
     public static void subscribe(OutputStream client, String channel) {
 
         subscriptions
-                .computeIfAbsent(channel, k -> new HashSet<>())
+                .computeIfAbsent(channel, k -> ConcurrentHashMap.newKeySet())
                 .add(client);
 
         clientSubscriptions
-                .computeIfAbsent(client, k -> new HashSet<>())
+                .computeIfAbsent(client, k -> ConcurrentHashMap.newKeySet())
                 .add(channel);
-    }
-}
-
+    }}

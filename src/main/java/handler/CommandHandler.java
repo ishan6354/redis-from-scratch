@@ -23,6 +23,28 @@ public class CommandHandler {
         String command = args.getFirst().toUpperCase(), header;
         final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(1);
 
+        if (DataSignatures.clientSubscriptions.containsKey(outputStream)) {
+
+            Set<String> allowedCommands = Set.of(
+                    "SUBSCRIBE",
+                    "UNSUBSCRIBE",
+                    "PSUBSCRIBE",
+                    "PUNSUBSCRIBE",
+                    "PING",
+                    "QUIT"
+            );
+
+            if (!allowedCommands.contains(command)) {
+                String response = "-ERR Can't execute '"
+                        + command.toLowerCase()
+                        + "' in subscribed mode\r\n";
+
+                outputStream.write(response.getBytes(StandardCharsets.UTF_8));
+                outputStream.flush();
+                return;
+            }
+        }
+
         if (inTransaction[0] && !List.of("EXEC", "DISCARD", "MULTI", "WATCH", "UNWATCH").contains(command)) {
             transactionQueue.add(new ArrayList<>(args));
             outputStream.write("+QUEUED\r\n".getBytes(StandardCharsets.UTF_8));
@@ -750,7 +772,9 @@ public class CommandHandler {
                     String channel = args.get(1);
 
                     DataSignatures.subscribe(outputStream, channel);
-                    int count = DataSignatures.clientSubscriptions.get(outputStream).size();
+                    int count = DataSignatures.clientSubscriptions
+                            .get(outputStream)
+                            .size();
 
                     String response =
                             "*3\r\n" +
