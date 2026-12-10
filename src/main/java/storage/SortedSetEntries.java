@@ -54,6 +54,43 @@ public class SortedSetEntries {
         return null;
     }
 
+    public List<String> range(int start, int stop) {
+
+        List<String> result = new ArrayList<>();
+
+        int size = SearchbyScore.size();
+        if (start < 0) {
+            start = size + start;
+        }
+
+        if (stop < 0) {
+            stop = size + stop;
+        }
+        start = Math.max(start, 0);
+        stop = Math.min(stop, size - 1);
+
+        if (start > stop || start >= size) {
+            return result;
+        }
+
+        int index = 0;
+
+        for (SetEntry entry : SearchbyScore) {
+
+            if (index >= start && index <= stop) {
+                result.add(entry.member());
+            }
+
+            if (index > stop) {
+                break;
+            }
+
+            index++;
+        }
+
+        return result;
+    }
+
     public boolean remove(String member) {
         Double score = SearchbyName.remove(member);
 

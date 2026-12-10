@@ -907,6 +907,37 @@ public class CommandHandler {
 
                     break;
                 }
+
+                case "ZRANGE": {
+                    String key = args.get(1);
+                    int start = Integer.parseInt(args.get(2));
+                    int stop = Integer.parseInt(args.get(3));
+
+                    SortedSetEntries sortedSet =
+                            DataSignatures.sortedSets.get(key);
+
+                    List<String> result = sortedSet == null
+                            ? List.of()
+                            : sortedSet.range(start, stop);
+
+                    StringBuilder response = new StringBuilder();
+
+                    response.append("*").append(result.size()).append("\r\n");
+
+                    for (String member : result) {
+                        response.append("$")
+                                .append(member.getBytes(StandardCharsets.UTF_8).length)
+                                .append("\r\n")
+                                .append(member)
+                                .append("\r\n");
+                    }
+
+                    outputStream.write(
+                            response.toString().getBytes(StandardCharsets.UTF_8)
+                    );
+
+                    break;
+                }
             }
         }
 
