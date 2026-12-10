@@ -746,16 +746,18 @@ public class CommandHandler {
                     break;
                 }
                 case "SUBSCRIBE": {
+
                     String channel = args.get(1);
 
-                    DataSignatures.subscriptions.put(channel, outputStream);
+                    DataSignatures.subscribe(outputStream, channel);
+                    int count = DataSignatures.clientSubscriptions.get(outputStream).size();
 
                     String response =
                             "*3\r\n" +
                                     "$9\r\nsubscribe\r\n" +
-                                    "$" + channel.length() + "\r\n" +
+                                    "$" + channel.getBytes(StandardCharsets.UTF_8).length + "\r\n" +
                                     channel + "\r\n" +
-                                    ":1\r\n";
+                                    ":" + count + "\r\n";
 
                     outputStream.write(response.getBytes(StandardCharsets.UTF_8));
                     outputStream.flush();

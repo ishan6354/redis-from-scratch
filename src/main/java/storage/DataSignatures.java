@@ -1,8 +1,10 @@
 package storage;
 
 import java.io.OutputStream;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class DataSignatures {
@@ -10,7 +12,6 @@ public class DataSignatures {
     public static final Map<String, List<String>> listKeys = new ConcurrentHashMap<>();
     public static final Map<String, List<StreamEntry>> streams = new ConcurrentHashMap<>();
     public static Map<String, Long> keyVersions = new ConcurrentHashMap<>();
-    public static Map<String, OutputStream> subscriptions = new ConcurrentHashMap<>();
 
     public static void markModified(String key) {
         if (keyVersions.containsKey(key)) {
@@ -18,6 +19,22 @@ public class DataSignatures {
         } else {
             keyVersions.put(key, 1L);
         }
+    }
+
+    public static Map<String, Set<OutputStream>> subscriptions = new ConcurrentHashMap<>();
+
+    // Client -> Channels subscribed to by that client
+    public static Map<OutputStream, Set<String>> clientSubscriptions = new ConcurrentHashMap<>();
+
+    public static void subscribe(OutputStream client, String channel) {
+
+        subscriptions
+                .computeIfAbsent(channel, k -> new HashSet<>())
+                .add(client);
+
+        clientSubscriptions
+                .computeIfAbsent(client, k -> new HashSet<>())
+                .add(channel);
     }
 }
 
