@@ -54,14 +54,10 @@ public class CommandHandler {
                 case "PING": {
 
                     if (DataSignatures.clientSubscriptions.containsKey(outputStream)) {
-
-                        String message = args.size() > 1 ? args.get(1) : "";
-
                         String response =
                                 "*2\r\n" +
                                         "$4\r\npong\r\n" +
-                                        "$" + message.getBytes(StandardCharsets.UTF_8).length + "\r\n" +
-                                        message + "\r\n";
+                                        "$" + "".getBytes(StandardCharsets.UTF_8).length + "\r\n" + "\r\n";
 
                         outputStream.write(response.getBytes(StandardCharsets.UTF_8));
                         outputStream.flush();
@@ -804,6 +800,21 @@ public class CommandHandler {
                     outputStream.write(response.getBytes(StandardCharsets.UTF_8));
                     outputStream.flush();
 
+                    break;
+                }
+
+                case "PUBLISH": {
+
+                    String channel = args.get(1);
+
+                    Set<OutputStream> clients = DataSignatures.subscriptions.get(channel);
+
+                    int count = clients == null ? 0 : clients.size();
+
+                    outputStream.write(
+                            (":" + count + "\r\n").getBytes(StandardCharsets.UTF_8)
+                    );
+                    outputStream.flush();
                     break;
                 }
             }
