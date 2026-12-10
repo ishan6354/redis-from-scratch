@@ -3,16 +3,16 @@ package config;
 public class PersistenceConfig {
 
     // Common persistence configuration
-    private static String dir = System.getProperty("user.dir");
+    private static String dir;
 
     // RDB configuration
-    private static String dbfilename = "dump.rdb";
+    private static String dbfilename;
 
     // AOF configuration
-    private static String appendonly = "no";
-    private static String appenddirname = "appendonlydir";
-    private static String appendfilename = "appendonly.aof";
-    private static String appendfsync = "everysec";
+    private static String appendonly;
+    private static String appenddirname;
+    private static String appendfilename;
+    private static String appendfsync;
 
 
     // DIR
