@@ -938,6 +938,21 @@ public class CommandHandler {
 
                     break;
                 }
+                case "ZCARD": {
+                    String key = args.get(1);
+
+                    SortedSetEntries sortedSet =
+                            DataSignatures.sortedSets.get(key);
+
+                    int size = sortedSet == null ? 0 : sortedSet.size();
+
+                    outputStream.write(
+                            (":" + size + "\r\n")
+                                    .getBytes(StandardCharsets.UTF_8)
+                    );
+
+                    break;
+                }
             }
         }
 
