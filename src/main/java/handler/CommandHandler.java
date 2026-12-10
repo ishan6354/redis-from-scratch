@@ -90,12 +90,12 @@ public class CommandHandler {
                     ReplicationManager.addReplica(outputStream);
                     break;
 
-                case "ECHO":
+                case "ECHO":{
                     byte[] message = args.get(1).getBytes();
                     outputStream.write(("$" + message.length + "\r\n").getBytes());
                     outputStream.write(message);
                     outputStream.write("\r\n".getBytes());
-                    break;
+                    break;}
 
                 case "SET":
                     DataSignatures.cache.put(args.get(1), args.get(2));
@@ -806,15 +806,38 @@ public class CommandHandler {
                 case "PUBLISH": {
 
                     String channel = args.get(1);
+                    String message = args.get(2);
 
                     Set<OutputStream> clients = DataSignatures.subscriptions.get(channel);
 
                     int count = clients == null ? 0 : clients.size();
 
+                    if (clients != null) {
+
+                        String response =
+                                "*3\r\n" +
+                                        "$7\r\nmessage\r\n" +
+                                        "$" + channel.getBytes(StandardCharsets.UTF_8).length + "\r\n" +
+                                        channel + "\r\n" +
+                                        "$" + message.getBytes(StandardCharsets.UTF_8).length + "\r\n" +
+                                        message + "\r\n";
+
+                        byte[] responseBytes = response.getBytes(StandardCharsets.UTF_8);
+
+                        for (OutputStream client : clients) {
+                            synchronized (client) {
+                                client.write(responseBytes);
+                                client.flush();
+                            }
+                        }
+                    }
+
+                    // Respond to the publisher
                     outputStream.write(
                             (":" + count + "\r\n").getBytes(StandardCharsets.UTF_8)
                     );
                     outputStream.flush();
+
                     break;
                 }
             }
