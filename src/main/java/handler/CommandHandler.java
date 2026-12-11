@@ -203,9 +203,16 @@ public class CommandHandler {
                     synchronized (DataSignatures.keyVersions) {
                         String current = DataSignatures.cache.get(key);
 
-                        value = current == null
-                                ? 1
-                                : Math.addExact(Long.parseLong(current), 1);
+                        try {
+                            value = current == null
+                                    ? 1L
+                                    : Math.addExact(Long.parseLong(current), 1L);
+
+                        } catch (NumberFormatException | ArithmeticException e) {
+                            writeError(outputStream,
+                                    "value is not an integer or out of range");
+                            break;
+                        }
 
                         DataSignatures.cache.put(key, String.valueOf(value));
                         DataSignatures.markModified(key);
