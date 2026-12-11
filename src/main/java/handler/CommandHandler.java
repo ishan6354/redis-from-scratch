@@ -11,6 +11,8 @@ import utils.globtoRegex;
 import java.io.*;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.regex.Pattern;
@@ -19,7 +21,7 @@ public class CommandHandler {
 
     public static void handle(List<String> args, OutputStream outputStream,
                               boolean[] inTransaction, List<List<String>> transactionQueue,
-                              Map<String, Long> watchedKeys, ConnectionThread connection) throws IOException, InterruptedException {
+                              Map<String, Long> watchedKeys, ConnectionThread connection) throws IOException, InterruptedException, NoSuchAlgorithmException {
 
         String command = args.getFirst().toUpperCase(), header;
         final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(1);
@@ -1544,41 +1546,20 @@ public class CommandHandler {
                             for (int i = 3; i < args.size(); i++) {
                                 String rule = args.get(i);
 
-                                if (rule.equals("on")) {
-                                    user.enabled = true;
-                                }
-                                else if (rule.equals("off")) {
-                                    user.enabled = false;
+                                if (rule.startsWith(">")) {
+                                    String password = rule.substring(1);
+                                    MessageDigest digest = MessageDigest.getInstance("SHA-256");
+                                        byte[] hash = digest.digest(password.getBytes(StandardCharsets.UTF_8));
+                                        StringBuilder hex = new StringBuilder();
+                                        for (byte b : hash) {
+                                            hex.append(String.format("%02x", b & 0xff));
+                                        }
+                                        user.passwords.add(hex.toString());
+                                    user.nopass = false;
                                 }
                                 else if (rule.equals("nopass")) {
                                     user.nopass = true;
                                     user.passwords.clear();
-                                }
-                                else if (rule.equals("resetpass")) {
-                                    user.nopass = false;
-                                    user.passwords.clear();
-                                }
-                                else if (rule.equals("+@all")) {
-                                    user.allowedCommands.add("@all");
-                                }
-                                else if (rule.equals("-@all")) {
-                                    user.allowedCommands.clear();
-                                }
-                                else if (rule.startsWith("+")) {
-                                    user.allowedCommands.add(rule.substring(1).toUpperCase());
-                                }
-                                else if (rule.startsWith("-")) {
-                                    user.allowedCommands.remove(rule.substring(1).toUpperCase());
-                                }
-                                else if (rule.startsWith(">")) {
-                                    user.nopass = false;
-                                    user.passwords.add(rule.substring(1));
-                                }
-                                else if (rule.startsWith("<")) {
-                                    user.passwords.remove(rule.substring(1));
-                                }
-                                else if (rule.startsWith("~")) {
-                                    user.allowedKeys.add(rule.substring(1));
                                 }
                             }
 
@@ -1586,15 +1567,49 @@ public class CommandHandler {
                             break;
                         }
                         case "GETUSER": {
-                            String response =
-                                    "*4\r\n" +
-                                            "$5\r\nflags\r\n" +
-                                            "*1\r\n" +
-                                            "$6\r\nnopass\r\n" +
-                                            "$9\r\npasswords\r\n" +
-                                            "*0\r\n";
+                            String username = args.get(2);
+                            ACLUser user = DataSignatures.users.get(username);
 
-                            outputStream.write(response.getBytes(StandardCharsets.UTF_8));
+                            if (user == null) {
+                                outputStream.write("$-1\r\n".getBytes(StandardCharsets.UTF_8));
+                                break;
+                            }
+
+                            StringBuilder response = new StringBuilder();
+
+                            // Outer array: flags, flags array, passwords, passwords array
+                            response.append("*4\r\n");
+
+                            // flags
+                            response.append("$5\r\nflags\r\n");
+
+                            response.append("*")
+                                    .append(user.nopass ? 1 : 0)
+                                    .append("\r\n");
+
+                            if (user.nopass) {
+                                response.append("$6\r\nnopass\r\n");
+                            }
+
+                            // passwords
+                            response.append("$9\r\npasswords\r\n");
+
+                            response.append("*")
+                                    .append(user.passwords.size())
+                                    .append("\r\n");
+
+                            for (String password : user.passwords) {
+                                response.append("$")
+                                        .append(password.length())
+                                        .append("\r\n")
+                                        .append(password)
+                                        .append("\r\n");
+                            }
+
+                            outputStream.write(
+                                    response.toString().getBytes(StandardCharsets.UTF_8)
+                            );
+
                             break;
                         }
                     }
