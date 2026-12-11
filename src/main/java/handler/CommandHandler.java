@@ -1671,6 +1671,14 @@ public class CommandHandler {
     // GEO COMMANDS
     // =========================================================
 
+    private static final double MIN_LAT = -85.05112878;
+    private static final double MAX_LAT = 85.05112878;
+    private static final double MIN_LON = -180.0;
+    private static final double MAX_LON = 180.0;
+    private static final double EARTH_RADIUS_IN_METERS = 6372797.560856;
+    private static final int GEOHASH_STEP = 26;
+    private static final double GEOHASH_SCALE = 1L << GEOHASH_STEP;
+
     private static void handleGeoAdd(List<String> args, OutputStream out)
             throws IOException {
 
@@ -1679,11 +1687,10 @@ public class CommandHandler {
 
         String key = args.get(1);
 
-        // Validate every coordinate before modifying the sorted set.
+        // Validate every coordinate before modifying anything.
         for (int i = 2; i < args.size(); i += 3) {
             double longitude = Double.parseDouble(args.get(i));
             double latitude = Double.parseDouble(args.get(i + 1));
-
             validateCoordinates(longitude, latitude);
         }
 
@@ -1696,29 +1703,31 @@ public class CommandHandler {
         boolean changed = false;
 
         synchronized (DataSignatures.keyVersions) {
-            for (int i = 2; i < args.size(); i += 3) {
-                double longitude = Double.parseDouble(args.get(i));
-                double latitude = Double.parseDouble(args.get(i + 1));
-                String member = args.get(i + 2);
+            synchronized (sortedSet) {
+                for (int i = 2; i < args.size(); i += 3) {
+                    double longitude = Double.parseDouble(args.get(i));
+                    double latitude = Double.parseDouble(args.get(i + 1));
+                    String member = args.get(i + 2);
 
-                double score = geoHash(longitude, latitude);
+                    double score = geoHash(longitude, latitude);
 
-                SetEntry previous = sortedSet.getEntry(member);
+                    SetEntry previous = sortedSet.getEntry(member);
 
-                if (previous == null ||
-                        Double.compare(previous.score(), score) != 0 ||
-                        !Objects.equals(previous.longitude(), longitude) ||
-                        !Objects.equals(previous.latitude(), latitude)) {
-                    changed = true;
+                    if (previous == null ||
+                            Double.compare(previous.score(), score) != 0)
+                        changed = true;
+
+                    // Store the coordinates represented by the geohash cell.
+                    double[] point = decodeGeoHash(score);
+
+                    added += sortedSet.addGeo(
+                            score, member, point[0], point[1]
+                    );
                 }
 
-                added += sortedSet.addGeo(
-                        score, member, longitude, latitude
-                );
+                if (changed)
+                    DataSignatures.markModified(key);
             }
-
-            if (changed)
-                DataSignatures.markModified(key);
         }
 
         if (changed)
@@ -1728,20 +1737,23 @@ public class CommandHandler {
     }
 
     private static void validateCoordinates(double longitude, double latitude) {
-        if (!Double.isFinite(longitude) || !Double.isFinite(latitude)
-                || longitude < -180 || longitude > 180
-                || latitude < -85.05112878 || latitude > 85.05112878)
-            throw new IllegalArgumentException("Invalid longitude,latitude pair");
+        if (!Double.isFinite(longitude) ||
+                !Double.isFinite(latitude) ||
+                longitude < MIN_LON || longitude > MAX_LON ||
+                latitude < MIN_LAT || latitude > MAX_LAT)
+            throw new IllegalArgumentException(
+                    "Invalid longitude,latitude pair"
+            );
     }
 
     private static double geoHash(double longitude, double latitude) {
-        double minLon = -180, maxLon = 180;
-        double minLat = -85.05112878, maxLat = 85.05112878;
+        double minLon = MIN_LON, maxLon = MAX_LON;
+        double minLat = MIN_LAT, maxLat = MAX_LAT;
 
         long hash = 0;
 
-        for (int i = 0; i < 26; i++) {
-            double midLon = (minLon + maxLon) / 2;
+        for (int i = 0; i < GEOHASH_STEP; i++) {
+            double midLon = (minLon + maxLon) / 2.0;
 
             hash <<= 1;
 
@@ -1752,7 +1764,7 @@ public class CommandHandler {
                 maxLon = midLon;
             }
 
-            double midLat = (minLat + maxLat) / 2;
+            double midLat = (minLat + maxLat) / 2.0;
 
             hash <<= 1;
 
@@ -1767,6 +1779,36 @@ public class CommandHandler {
         return (double) hash;
     }
 
+    private static long compactGeoBits(long value) {
+        value &= 0x5555555555555555L;
+        value = (value | (value >>> 1)) & 0x3333333333333333L;
+        value = (value | (value >>> 2)) & 0x0F0F0F0F0F0F0F0FL;
+        value = (value | (value >>> 4)) & 0x00FF00FF00FF00FFL;
+        value = (value | (value >>> 8)) & 0x0000FFFF0000FFFFL;
+        value = (value | (value >>> 16)) & 0x00000000FFFFFFFFL;
+        return value;
+    }
+
+    // Returns [longitude, latitude].
+    private static double[] decodeGeoHash(double score) {
+        long bits = (long) score;
+
+        // Even bit positions represent latitude.
+        // Odd bit positions represent longitude.
+        long latIndex = compactGeoBits(bits);
+        long lonIndex = compactGeoBits(bits >>> 1);
+
+        double latitude = MIN_LAT
+                + ((latIndex + 0.5) / GEOHASH_SCALE)
+                * (MAX_LAT - MIN_LAT);
+
+        double longitude = MIN_LON
+                + ((lonIndex + 0.5) / GEOHASH_SCALE)
+                * (MAX_LON - MIN_LON);
+
+        return new double[]{longitude, latitude};
+    }
+
     private static void handleGeoPos(List<String> args, OutputStream out)
             throws IOException {
 
@@ -1778,21 +1820,26 @@ public class CommandHandler {
         StringBuilder response = new StringBuilder("*")
                 .append(args.size() - 2).append("\r\n");
 
-        for (int i = 2; i < args.size(); i++) {
-            SetEntry entry = sortedSet == null
-                    ? null
-                    : sortedSet.getEntry(args.get(i));
+        if (sortedSet != null) {
+            synchronized (sortedSet) {
+                for (int i = 2; i < args.size(); i++) {
+                    SetEntry entry = sortedSet.getEntry(args.get(i));
 
-            if (entry == null ||
-                    entry.longitude() == null ||
-                    entry.latitude() == null) {
-                response.append("*-1\r\n");
-                continue;
+                    if (entry == null) {
+                        response.append("*-1\r\n");
+                        continue;
+                    }
+
+                    double[] point = decodeGeoHash(entry.score());
+
+                    response.append("*2\r\n");
+                    appendBulk(response, String.valueOf(point[0]));
+                    appendBulk(response, String.valueOf(point[1]));
+                }
             }
-
-            response.append("*2\r\n");
-            appendBulk(response, String.valueOf(entry.longitude()));
-            appendBulk(response, String.valueOf(entry.latitude()));
+        } else {
+            for (int i = 2; i < args.size(); i++)
+                response.append("*-1\r\n");
         }
 
         out.write(response.toString().getBytes(StandardCharsets.UTF_8));
@@ -1812,17 +1859,26 @@ public class CommandHandler {
             return;
         }
 
-        SetEntry first = sortedSet.getEntry(args.get(2));
-        SetEntry second = sortedSet.getEntry(args.get(3));
+        SetEntry first;
+        SetEntry second;
 
-        if (first == null || second == null ||
-                first.longitude() == null || second.longitude() == null ||
-                first.latitude() == null || second.latitude() == null) {
+        synchronized (sortedSet) {
+            first = sortedSet.getEntry(args.get(2));
+            second = sortedSet.getEntry(args.get(3));
+        }
+
+        if (first == null || second == null) {
             writeNullBulk(out);
             return;
         }
 
-        double distance = geoDistance(first.longitude(), first.latitude(), second.longitude(), second.longitude());
+        double[] point1 = decodeGeoHash(first.score());
+        double[] point2 = decodeGeoHash(second.score());
+
+        double distance = geoDistance(
+                point1[0], point1[1],
+                point2[0], point2[1]
+        );
 
         String unit = args.size() == 5
                 ? args.get(4).toLowerCase(Locale.ROOT)
@@ -1830,10 +1886,12 @@ public class CommandHandler {
 
         distance = switch (unit) {
             case "m" -> distance;
-            case "km" -> distance / 1000;
+            case "km" -> distance / 1000.0;
             case "mi" -> distance / 1609.344;
             case "ft" -> distance / 0.3048;
-            default -> throw new IllegalArgumentException("Invalid distance unit");
+            default -> throw new IllegalArgumentException(
+                    "Invalid distance unit"
+            );
         };
 
         writeBulk(out, BigDecimal.valueOf(distance).toPlainString());
@@ -1862,10 +1920,12 @@ public class CommandHandler {
 
         radius = switch (unit) {
             case "m" -> radius;
-            case "km" -> radius * 1000;
+            case "km" -> radius * 1000.0;
             case "mi" -> radius * 1609.344;
             case "ft" -> radius * 0.3048;
-            default -> throw new IllegalArgumentException("Invalid distance unit");
+            default -> throw new IllegalArgumentException(
+                    "Invalid distance unit"
+            );
         };
 
         if (!Double.isFinite(radius))
@@ -1879,12 +1939,11 @@ public class CommandHandler {
         if (sortedSet != null) {
             synchronized (sortedSet) {
                 for (SetEntry entry : sortedSet.SearchbyScore) {
-                    if (entry.longitude() == null || entry.latitude() == null)
-                        continue;
+                    double[] point = decodeGeoHash(entry.score());
 
                     double distance = geoDistance(
                             longitude, latitude,
-                            entry.longitude(), entry.latitude()
+                            point[0], point[1]
                     );
 
                     if (distance <= radius)
@@ -1895,26 +1954,27 @@ public class CommandHandler {
 
         writeArrayBulk(out, members);
     }
-    private static final double EARTH_RADIUS_IN_METERS = 6372797.560856;
 
-    private static double geoDistance(double lon1, double lat1, double lon2, double lat2) {
+    private static double geoDistance(
+            double lon1, double lat1,
+            double lon2, double lat2) {
+
         double lon1r = Math.toRadians(lon1);
         double lon2r = Math.toRadians(lon2);
         double lat1r = Math.toRadians(lat1);
         double lat2r = Math.toRadians(lat2);
 
+        double u = Math.sin((lat2r - lat1r) / 2.0);
         double v = Math.sin((lon2r - lon1r) / 2.0);
 
-        if (v == 0.0) {
-            return EARTH_RADIUS_IN_METERS * Math.abs(lat2r - lat1r);
-        }
+        double a = u * u
+                + Math.cos(lat1r) * Math.cos(lat2r) * v * v;
 
-        double u = Math.sin((lat2r - lat1r) / 2.0);
-        double a = u * u + Math.cos(lat1r) * Math.cos(lat2r) * v * v;
+        a = Math.max(0.0, Math.min(1.0, a));
 
-        return 2.0 * EARTH_RADIUS_IN_METERS * Math.asin(Math.sqrt(a));
+        return 2.0 * EARTH_RADIUS_IN_METERS
+                * Math.asin(Math.sqrt(a));
     }
-
 
 
     // =========================================================
