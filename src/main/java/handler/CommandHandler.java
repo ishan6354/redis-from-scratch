@@ -11,6 +11,7 @@ import utils.AOFWriter;
 import utils.globtoRegex;
 
 import java.io.*;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.*;
@@ -1396,7 +1397,7 @@ public class CommandHandler {
                     // Distance is always in meters.
                     double distance = 6372797.560856 * c;
 
-                    String result = String.valueOf(distance);
+                    String result = BigDecimal.valueOf(distance).toPlainString();
 
                     outputStream.write(
                             ("$" + result.length() + "\r\n" + result + "\r\n").getBytes()
