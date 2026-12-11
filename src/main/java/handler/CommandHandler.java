@@ -1822,7 +1822,7 @@ public class CommandHandler {
             return;
         }
 
-        double distance = geoDistance(lon1, lat1, lon2, lat2);
+        double distance = geoDistance(first.longitude(), first.latitude(), second.longitude(), second.longitude());
 
         String unit = args.size() == 5
                 ? args.get(4).toLowerCase(Locale.ROOT)
