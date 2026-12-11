@@ -9,7 +9,7 @@ import java.util.concurrent.TimeUnit;
 
 public class ReplicationManager {
 
-    private static final List<OutputStream> replicas = new CopyOnWriteArrayList<>();
+    private static final CopyOnWriteArrayList<OutputStream> replicas = new CopyOnWriteArrayList<>();
     private static final Map<OutputStream, Long> replicaOffsets = new ConcurrentHashMap<>();
     private static final Object propagationLock = new Object();
     private static long masterOffset = 0;
