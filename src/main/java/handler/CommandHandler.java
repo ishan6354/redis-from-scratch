@@ -1079,6 +1079,23 @@ public class CommandHandler {
 
                     break;
                 }
+
+                case "STRLEN": {
+                    String key = args.get(1);
+
+                    String value = DataSignatures.cache.get(key);
+
+                    if (value == null) {
+                        outputStream.write(":0\r\n".getBytes());
+                        break;
+                    }
+
+                    int length = value.getBytes(StandardCharsets.ISO_8859_1).length;
+
+                    outputStream.write((":" + length + "\r\n").getBytes());
+
+                    break;
+                }
             }
         }
 
