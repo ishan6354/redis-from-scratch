@@ -6,43 +6,20 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class RESPParser {
-    public static List<String> parseCommand(InputStream inputStream) throws IOException {
-        if (inputStream == null) throw new IllegalArgumentException("InputStream cannot be null");
 
+    public static List<String> parseCommand(InputStream inputStream) throws IOException {
         String header = readLine(inputStream);
         if (header == null) return null;
-        if (!header.startsWith("*")) throw new IOException("Invalid RESP array header");
 
-        int numberOfArguments;
-        try {
-            numberOfArguments = Integer.parseInt(header.substring(1));
-        } catch (NumberFormatException e) {
-            throw new IOException("Invalid argument count", e);
-        }
-
-        if (numberOfArguments < 0) throw new IOException("Invalid argument count");
-
+        int numberOfArguments = Integer.parseInt(header.substring(1));
         List<String> args = new ArrayList<>();
 
         for (int i = 0; i < numberOfArguments; i++) {
-            String lengthHeader = readLine(inputStream);
-            if (lengthHeader == null || !lengthHeader.startsWith("$"))
-                throw new IOException("Invalid bulk string header");
-
-            int length;
-            try {
-                length = Integer.parseInt(lengthHeader.substring(1));
-            } catch (NumberFormatException e) {
-                throw new IOException("Invalid bulk string length", e);
-            }
-
-            if (length < 0) throw new IOException("Invalid bulk string length");
+            int length = Integer.parseInt(readLine(inputStream).substring(1));
 
             byte[] data = inputStream.readNBytes(length);
-            if (data.length != length) throw new EOFException("Incomplete bulk string");
-
-            if (inputStream.read() != '\r' || inputStream.read() != '\n')
-                throw new IOException("Invalid bulk string terminator");
+            inputStream.read();
+            inputStream.read();
 
             args.add(new String(data, StandardCharsets.UTF_8));
         }
@@ -55,16 +32,11 @@ public class RESPParser {
         int b;
 
         while ((b = inputStream.read()) != '\r') {
-            if (b == -1) {
-                if (output.size() == 0) return null;
-                throw new EOFException("Incomplete RESP line");
-            }
+            if (b == -1) return output.size() == 0 ? null : output.toString(StandardCharsets.UTF_8);
             output.write(b);
         }
 
-        if (inputStream.read() != '\n')
-            throw new IOException("Invalid line terminator");
-
+        inputStream.read();
         return output.toString(StandardCharsets.UTF_8);
     }
 }

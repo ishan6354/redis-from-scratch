@@ -12,11 +12,11 @@ import java.security.NoSuchAlgorithmException;
 import java.util.*;
 
 public class ConnectionThread implements Runnable {
+
     private final Socket clientSocket;
     private String authenticatedUser;
 
     public ConnectionThread(Socket clientSocket) {
-        if (clientSocket == null) throw new IllegalArgumentException("Socket cannot be null");
         this.clientSocket = clientSocket;
 
         ACLUser defaultUser = DataSignatures.users.get("default");
@@ -39,12 +39,6 @@ public class ConnectionThread implements Runnable {
             while (true) {
                 List<String> args = RESPParser.parseCommand(inputStream);
                 if (args == null) break;
-
-                if (args.isEmpty()) {
-                    outputStream.write("-ERR empty command\r\n".getBytes(StandardCharsets.UTF_8));
-                    outputStream.flush();
-                    continue;
-                }
 
                 if (!isAuthenticated() && !args.get(0).equalsIgnoreCase("AUTH")) {
                     outputStream.write(

@@ -15,8 +15,6 @@ public class ReplicationManager {
     private static long masterOffset = 0;
 
     public static void addReplica(OutputStream outputStream) {
-        if (outputStream == null) throw new IllegalArgumentException("Replica output cannot be null");
-
         synchronized (propagationLock) {
             if (!replicaOffsets.containsKey(outputStream)) {
                 replicaOffsets.put(outputStream, 0L);
@@ -26,8 +24,6 @@ public class ReplicationManager {
     }
 
     public static void removeReplica(OutputStream outputStream) {
-        if (outputStream == null) return;
-
         synchronized (propagationLock) {
             replicas.remove(outputStream);
             replicaOffsets.remove(outputStream);
@@ -43,19 +39,14 @@ public class ReplicationManager {
     }
 
     public static void propagateCommand(List<String> args, boolean updateOffset) {
-        if (args == null || args.isEmpty())
-            throw new IllegalArgumentException("Invalid replication command");
-
         List<String> commandArgs = new ArrayList<>(args);
-
-        for (String arg : commandArgs)
-            if (arg == null) throw new IllegalArgumentException("Null command argument");
 
         synchronized (propagationLock) {
             StringBuilder command = new StringBuilder("*").append(commandArgs.size()).append("\r\n");
 
             for (String arg : commandArgs) {
                 byte[] bytes = arg.getBytes(StandardCharsets.UTF_8);
+
                 command.append("$").append(bytes.length).append("\r\n")
                         .append(arg).append("\r\n");
             }
@@ -82,9 +73,6 @@ public class ReplicationManager {
     }
 
     public static synchronized void acknowledge(OutputStream replica, long offset) {
-        if (replica == null || offset < 0)
-            throw new IllegalArgumentException("Invalid replica acknowledgement");
-
         replicaOffsets.computeIfPresent(replica, (key, current) -> Math.max(current, offset));
         ReplicationManager.class.notifyAll();
     }
@@ -95,9 +83,6 @@ public class ReplicationManager {
 
     public static synchronized int waitForReplicas(long offset, int required, long timeout)
             throws InterruptedException {
-
-        if (offset < 0 || required < 0 || timeout < 0)
-            throw new IllegalArgumentException("Invalid WAIT arguments");
 
         long start = System.nanoTime();
         long timeoutNanos = TimeUnit.MILLISECONDS.toNanos(timeout);

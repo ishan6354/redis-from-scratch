@@ -1,15 +1,15 @@
 package utils;
 
 import java.io.*;
-import java.util.Objects;
 
 public class CountingInputStream extends FilterInputStream {
+
     private long count;
     private long markCount;
     private boolean marked;
 
     public CountingInputStream(InputStream input) {
-        super(Objects.requireNonNull(input, "InputStream cannot be null"));
+        super(input);
     }
 
     @Override
@@ -36,12 +36,8 @@ public class CountingInputStream extends FilterInputStream {
     @Override
     public synchronized void mark(int readlimit) {
         super.mark(readlimit);
-        if (markSupported()) {
-            markCount = count;
-            marked = true;
-        } else {
-            marked = false;
-        }
+        marked = markSupported();
+        if (marked) markCount = count;
     }
 
     @Override

@@ -12,12 +12,6 @@ public class PersistenceConfig {
 
     private static volatile boolean replaying = false;
 
-    private static String validate(String value, String name) {
-        if (value == null || value.isBlank())
-            throw new IllegalArgumentException(name + " cannot be null or blank");
-        return value;
-    }
-
     public static boolean isReplaying() {
         return replaying;
     }
@@ -31,7 +25,7 @@ public class PersistenceConfig {
     }
 
     public static void setDir(String dir) {
-        PersistenceConfig.dir = validate(dir, "Directory");
+        PersistenceConfig.dir = dir;
     }
 
     public static String getDbfilename() {
@@ -39,7 +33,7 @@ public class PersistenceConfig {
     }
 
     public static void setDbfilename(String dbfilename) {
-        PersistenceConfig.dbfilename = validate(dbfilename, "DB filename");
+        PersistenceConfig.dbfilename = dbfilename;
     }
 
     public static String getAppendonly() {
@@ -47,12 +41,6 @@ public class PersistenceConfig {
     }
 
     public static void setAppendonly(String appendonly) {
-        validate(appendonly, "Appendonly");
-
-        if (!appendonly.equalsIgnoreCase("yes") &&
-                !appendonly.equalsIgnoreCase("no"))
-            throw new IllegalArgumentException("Invalid appendonly value");
-
         PersistenceConfig.appendonly = appendonly;
     }
 
@@ -61,7 +49,7 @@ public class PersistenceConfig {
     }
 
     public static void setAppenddirname(String appenddirname) {
-        PersistenceConfig.appenddirname = validate(appenddirname, "Append directory");
+        PersistenceConfig.appenddirname = appenddirname;
     }
 
     public static String getAppendfilename() {
@@ -69,7 +57,7 @@ public class PersistenceConfig {
     }
 
     public static void setAppendfilename(String appendfilename) {
-        PersistenceConfig.appendfilename = validate(appendfilename, "Append filename");
+        PersistenceConfig.appendfilename = appendfilename;
     }
 
     public static String getAppendfsync() {
@@ -77,13 +65,6 @@ public class PersistenceConfig {
     }
 
     public static void setAppendfsync(String appendfsync) {
-        validate(appendfsync, "Append fsync");
-
-        if (!appendfsync.equalsIgnoreCase("always") &&
-                !appendfsync.equalsIgnoreCase("everysec") &&
-                !appendfsync.equalsIgnoreCase("no"))
-            throw new IllegalArgumentException("Invalid appendfsync value");
-
         PersistenceConfig.appendfsync = appendfsync;
     }
 }

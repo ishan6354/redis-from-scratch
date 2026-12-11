@@ -11,9 +11,6 @@ public class SortedSetEntries {
     );
 
     public synchronized int add(double score, String member) {
-        validateMember(member);
-        if (Double.isNaN(score)) throw new IllegalArgumentException("Score cannot be NaN");
-
         Double oldScore = SearchbyName.get(member);
         if (oldScore != null) SearchbyScore.remove(new SetEntry(member, oldScore));
 
@@ -24,7 +21,6 @@ public class SortedSetEntries {
     }
 
     public synchronized Double getScore(String member) {
-        validateMember(member);
         return SearchbyName.get(member);
     }
 
@@ -33,13 +29,13 @@ public class SortedSetEntries {
     }
 
     public synchronized Integer rank(String member) {
-        validateMember(member);
-
         int rank = 0;
+
         for (SetEntry entry : SearchbyScore) {
             if (entry.member().equals(member)) return rank;
             rank++;
         }
+
         return null;
     }
 
@@ -56,8 +52,11 @@ public class SortedSetEntries {
         if (start > stop || start >= size) return result;
 
         int index = 0;
+
         for (SetEntry entry : SearchbyScore) {
-            if (index >= start && index <= stop) result.add(entry.member());
+            if (index >= start && index <= stop)
+                result.add(entry.member());
+
             if (index > stop) break;
             index++;
         }
@@ -66,8 +65,6 @@ public class SortedSetEntries {
     }
 
     public synchronized boolean remove(String member) {
-        validateMember(member);
-
         Double score = SearchbyName.remove(member);
         if (score == null) return false;
 
@@ -76,17 +73,6 @@ public class SortedSetEntries {
     }
 
     public synchronized int addGeo(double score, String member, double longitude, double latitude) {
-        validateMember(member);
-
-        if (!Double.isFinite(score))
-            throw new IllegalArgumentException("Invalid geographical score");
-
-        if (!Double.isFinite(longitude) || longitude < -180 || longitude > 180)
-            throw new IllegalArgumentException("Invalid longitude");
-
-        if (!Double.isFinite(latitude) || latitude < -85.05112878 || latitude > 85.05112878)
-            throw new IllegalArgumentException("Invalid latitude");
-
         Double oldScore = SearchbyName.get(member);
         if (oldScore != null) SearchbyScore.remove(new SetEntry(member, oldScore));
 
@@ -97,17 +83,11 @@ public class SortedSetEntries {
     }
 
     public synchronized SetEntry getEntry(String member) {
-        validateMember(member);
-
         Double score = SearchbyName.get(member);
         if (score == null) return null;
 
         SetEntry entry = SearchbyScore.ceiling(new SetEntry(member, score));
 
         return entry != null && entry.member().equals(member) ? entry : null;
-    }
-
-    private void validateMember(String member) {
-        if (member == null) throw new IllegalArgumentException("Member cannot be null");
     }
 }

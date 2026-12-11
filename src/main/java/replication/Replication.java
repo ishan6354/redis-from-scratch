@@ -18,13 +18,6 @@ public class Replication {
     private static volatile long initialReplicationOffset = 0;
 
     public static Socket connect(String host, int masterPort, int replicaPort) throws IOException {
-        if (host == null || host.isBlank())
-            throw new IOException("Invalid master host");
-
-        if (masterPort < 1 || masterPort > 65535 ||
-                replicaPort < 1 || replicaPort > 65535)
-            throw new IOException("Invalid replication port");
-
         Socket socket = new Socket();
 
         try {
@@ -50,40 +43,16 @@ public class Replication {
                 throw new EOFException("Master disconnected during PSYNC");
 
             String[] syncParts = fullResync.trim().split("\\s+");
-
-            if (syncParts.length < 3 || !syncParts[0].equals("+FULLRESYNC"))
-                throw new IOException("Unexpected PSYNC response: " + fullResync);
-
-            long masterOffset;
-            try {
-                masterOffset = Long.parseLong(syncParts[2]);
-            } catch (NumberFormatException e) {
-                throw new IOException("Invalid FULLRESYNC offset", e);
-            }
-
-            if (masterOffset < 0)
-                throw new IOException("Invalid FULLRESYNC offset");
+            long masterOffset = Long.parseLong(syncParts[2]);
 
             String bulkHeader = readLine(input);
-
-            if (bulkHeader == null || !bulkHeader.startsWith("$"))
-                throw new IOException("Invalid RDB bulk header");
 
             if (bulkHeader.startsWith("$EOF:"))
                 throw new IOException("EOF-style RDB transfer is not supported");
 
-            long length;
-            try {
-                length = Long.parseLong(bulkHeader.substring(1));
-            } catch (NumberFormatException e) {
-                throw new IOException("Invalid RDB length", e);
-            }
-
-            if (length < 0)
-                throw new IOException("Invalid RDB length");
+            long length = Long.parseLong(bulkHeader.substring(1));
 
             receiveRDB(input, length);
-
             initialReplicationOffset = masterOffset;
 
             return socket;
@@ -99,9 +68,6 @@ public class Replication {
     }
 
     private static void receiveRDB(InputStream input, long length) throws IOException {
-        if (length < 0)
-            throw new IOException("Invalid RDB length");
-
         Path tempFile = Files.createTempFile("redis-replication-", ".rdb");
 
         try {
@@ -132,7 +98,6 @@ public class Replication {
             }
 
             Map<String, String> snapshot = new HashMap<>();
-
             RDBReader.load(tempFile.toString(), snapshot);
 
             DataSignatures.cache.clear();
@@ -154,14 +119,9 @@ public class Replication {
     }
 
     private static void sendCommand(OutputStream output, String... args) throws IOException {
-        if (args == null || args.length == 0)
-            throw new IOException("Invalid replication command");
-
         StringBuilder command = new StringBuilder("*").append(args.length).append("\r\n");
 
         for (String arg : args) {
-            if (arg == null) throw new IOException("Null replication argument");
-
             byte[] bytes = arg.getBytes(StandardCharsets.UTF_8);
 
             command.append("$").append(bytes.length).append("\r\n")
@@ -173,32 +133,27 @@ public class Replication {
     }
 
     public static void listenForCommands(Socket socket) {
-        if (socket == null)
-            throw new IllegalArgumentException("Socket cannot be null");
-
         try (Socket masterSocket = socket) {
             CountingInputStream input =
                     new CountingInputStream(masterSocket.getInputStream());
 
             OutputStream output = masterSocket.getOutputStream();
 
+            boolean[] inTransaction = {false};
+            List<List<String>> transactionQueue = new ArrayList<>();
+            Map<String, Long> watchedKeys = new HashMap<>();
+
             while (true) {
-                // Offset immediately before reading the current command.
                 long before = input.getCount();
 
                 List<String> command = RESPParser.parseCommand(input);
-
                 if (command == null) break;
-                if (command.isEmpty())
-                    throw new IOException("Empty replication command");
 
                 if (command.size() >= 2 &&
                         command.get(0).equalsIgnoreCase("REPLCONF") &&
                         command.get(1).equalsIgnoreCase("GETACK")) {
 
-                    long replicationOffset = Math.addExact(
-                            initialReplicationOffset, before
-                    );
+                    long replicationOffset = initialReplicationOffset + before;
 
                     sendCommand(output, "REPLCONF", "ACK",
                             String.valueOf(replicationOffset));
@@ -209,9 +164,9 @@ public class Replication {
                 CommandHandler.handle(
                         command,
                         OutputStream.nullOutputStream(),
-                        new boolean[]{false},
-                        new ArrayList<>(),
-                        new HashMap<>(),
+                        inTransaction,
+                        transactionQueue,
+                        watchedKeys,
                         null
                 );
             }

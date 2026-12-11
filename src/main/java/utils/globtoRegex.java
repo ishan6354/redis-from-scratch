@@ -3,9 +3,8 @@ package utils;
 import java.util.regex.Pattern;
 
 public class globtoRegex {
-    public static String globToRegex(String glob) {
-        if (glob == null) throw new IllegalArgumentException("Glob pattern cannot be null");
 
+    public static String globToRegex(String glob) {
         StringBuilder regex = new StringBuilder("(?s)^");
 
         for (int i = 0; i < glob.length(); i++) {

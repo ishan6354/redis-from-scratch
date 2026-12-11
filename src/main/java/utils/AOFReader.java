@@ -19,17 +19,11 @@ public class AOFReader {
         String appendDir = PersistenceConfig.getAppenddirname();
         String filename = PersistenceConfig.getAppendfilename();
 
-        if (baseDir == null || appendDir == null || filename == null ||
-                baseDir.isBlank() || appendDir.isBlank() || filename.isBlank())
-            throw new IOException("Invalid AOF configuration");
-
         Path dir = Path.of(baseDir, appendDir).toAbsolutePath().normalize();
-        Path manifest = dir.resolve(filename + ".manifest").normalize();
-
-        if (!manifest.startsWith(dir) || !Files.isRegularFile(manifest))
-            throw new IOException("AOF manifest not found or invalid: " + manifest);
+        Path manifest = dir.resolve(filename + ".manifest");
 
         List<String> lines = Files.readAllLines(manifest, StandardCharsets.UTF_8);
+
         Path baseFile = null;
         List<Path> incrementalFiles = new ArrayList<>();
 
@@ -37,36 +31,13 @@ public class AOFReader {
             if (line.isBlank()) continue;
 
             String[] parts = line.trim().split("\\s+");
-
-            if (parts.length != 6 || !parts[0].equals("file") ||
-                    !parts[2].equals("seq") || !parts[4].equals("type"))
-                throw new IOException("Invalid AOF manifest entry: " + line);
-
-            try {
-                if (Long.parseLong(parts[3]) < 1)
-                    throw new IOException("Invalid AOF sequence number");
-            } catch (NumberFormatException e) {
-                throw new IOException("Invalid AOF sequence number", e);
-            }
-
-            Path file = dir.resolve(parts[1]).normalize();
-
-            if (!file.startsWith(dir) || !Files.isRegularFile(file))
-                throw new IOException("AOF file missing or invalid: " + file);
+            Path file = dir.resolve(parts[1]);
 
             switch (parts[5]) {
-                case "b" -> {
-                    if (baseFile != null)
-                        throw new IOException("Multiple base files in AOF manifest");
-                    baseFile = file;
-                }
+                case "b" -> baseFile = file;
                 case "i" -> incrementalFiles.add(file);
-                default -> throw new IOException("Unknown AOF file type: " + parts[5]);
             }
         }
-
-        if (baseFile == null && incrementalFiles.isEmpty())
-            throw new IOException("No AOF files found in manifest");
 
         boolean previousState = PersistenceConfig.isReplaying();
         PersistenceConfig.setReplaying(true);
@@ -102,11 +73,12 @@ public class AOFReader {
                         null
                 );
             }
+
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IOException("AOF replay interrupted", e);
+            throw new IOException(e);
         } catch (NoSuchAlgorithmException e) {
-            throw new IOException("Error during AOF replay", e);
+            throw new IOException(e);
         }
     }
 }
