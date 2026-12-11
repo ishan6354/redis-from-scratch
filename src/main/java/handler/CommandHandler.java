@@ -1587,10 +1587,12 @@ public class CommandHandler {
                         }
                         case "GETUSER": {
                             String response =
-                                    "*2\r\n" +
+                                    "*4\r\n" +
                                             "$5\r\nflags\r\n" +
                                             "*1\r\n" +
-                                            "$6\r\nnopass\r\n";
+                                            "$6\r\nnopass\r\n" +
+                                            "$9\r\npasswords\r\n" +
+                                            "*0\r\n";
 
                             outputStream.write(response.getBytes(StandardCharsets.UTF_8));
                             break;
