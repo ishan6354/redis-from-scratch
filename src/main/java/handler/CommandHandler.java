@@ -1139,7 +1139,58 @@ public class CommandHandler {
                     break;
                 }
 
+                case "BITOP": {
+                    String operation = args.get(1).toUpperCase();
+                    String destKey = args.get(2);
 
+                    List<byte[]> sources = new ArrayList<>();
+
+                    for (int i = 3; i < args.size(); i++) {
+                        String value = DataSignatures.cache.get(args.get(i));
+
+                        sources.add(
+                                value == null
+                                        ? new byte[0]
+                                        : value.getBytes(StandardCharsets.ISO_8859_1)
+                        );
+                    }
+
+                    int maxLength = 0;
+
+                    for (byte[] source : sources) {
+                        maxLength = Math.max(maxLength, source.length);
+                    }
+
+                    byte[] result = new byte[maxLength];
+
+                    for (int i = 0; i < maxLength; i++) {
+
+                        int value = operation.equals("AND") ? 255 : 0;
+
+                        for (byte[] source : sources) {
+                            int current = i < source.length
+                                    ? source[i] & 0xFF
+                                    : 0;
+
+                            if (operation.equals("AND")) {
+                                value &= current;
+                            } else {
+                                value |= current;
+                            }
+                        }
+
+                        result[i] = (byte) value;
+                    }
+
+                    DataSignatures.cache.put(
+                            destKey,
+                            new String(result, StandardCharsets.ISO_8859_1)
+                    );
+
+                    outputStream.write((":" + result.length + "\r\n").getBytes());
+
+                    break;
+                }
             }
         }
 
