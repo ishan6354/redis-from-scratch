@@ -4,6 +4,7 @@ import utils.RESPParser;
 import handler.CommandHandler;
 import java.io.*;
 import java.net.Socket;
+import java.security.NoSuchAlgorithmException;
 import java.util.*;
 
 
@@ -40,6 +41,8 @@ public class ConnectionThread implements Runnable {
                 );
             }
         } catch (IOException | InterruptedException e) {
+            throw new RuntimeException(e);
+        } catch (NoSuchAlgorithmException e) {
             throw new RuntimeException(e);
         }
     }
