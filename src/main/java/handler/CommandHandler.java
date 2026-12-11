@@ -1191,6 +1191,70 @@ public class CommandHandler {
 
                     break;
                 }
+
+                case "GEOADD": {
+                    String key = args.get(1);
+
+                    SortedSetEntries sortedSet =
+                            DataSignatures.sortedSets.computeIfAbsent(
+                                    key, k -> new SortedSetEntries()
+                            );
+
+                    int added = 0;
+
+                    for (int i = 2; i < args.size(); i += 3) {
+
+                        double longitude = Double.parseDouble(args.get(i));
+                        double latitude = Double.parseDouble(args.get(i + 1));
+
+                        String member = args.get(i + 2);
+
+                            double minLon = -180.0;
+                            double maxLon = 180.0;
+
+                            double minLat = -85.05112878;
+                            double maxLat = 85.05112878;
+
+                            long hash = 0;
+
+                            for (int j = 0; j < 26; j++) {
+
+                                // Longitude bit
+                                double midLon = (minLon + maxLon) / 2;
+
+                                hash <<= 1;
+
+                                if (longitude >= midLon) {
+                                    hash |= 1;
+                                    minLon = midLon;
+                                } else {
+                                    maxLon = midLon;
+                                }
+
+                                // Latitude bit
+                                double midLat = (minLat + maxLat) / 2;
+
+                                hash <<= 1;
+
+                                if (latitude >= midLat) {
+                                    hash |= 1;
+                                    minLat = midLat;
+                                } else {
+                                    maxLat = midLat;
+                                }
+                            }
+
+                        added += sortedSet.addGeo(
+                                (double) hash,
+                                member,
+                                longitude,
+                                latitude
+                        );
+                    }
+                    outputStream.write((":" + added + "\r\n").getBytes());
+
+                    break;
+                }
             }
         }
 

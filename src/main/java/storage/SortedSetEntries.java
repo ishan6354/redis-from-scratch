@@ -11,23 +11,17 @@ public class SortedSetEntries {
     );
 
     public int add(double score, String member) {
-
         Double oldScore = SearchbyName.get(member);
 
-        // Update existing member
         if (oldScore != null) {
             SearchbyScore.remove(new SetEntry(member, oldScore));
-
-            SearchbyName.put(member, score);
-            SearchbyScore.add(new SetEntry(member, score));
-            return 0;
         }
 
-        // Insert new member
         SearchbyName.put(member, score);
+
         SearchbyScore.add(new SetEntry(member, score));
 
-        return 1;
+        return oldScore == null ? 1 : 0;
     }
 
     public Double getScore(String member) {
@@ -99,5 +93,44 @@ public class SortedSetEntries {
         }
         SearchbyScore.remove(new SetEntry(member, score));
         return true;
+    }
+
+    public int addGeo(
+            double score,
+            String member,
+            double longitude,
+            double latitude
+    ) {
+        Double oldScore = SearchbyName.get(member);
+
+        if (oldScore != null) {
+            SearchbyScore.remove(new SetEntry(member, oldScore));
+        }
+
+        SearchbyName.put(member, score);
+
+        SearchbyScore.add(
+                new SetEntry(member, score, longitude, latitude)
+        );
+
+        return oldScore == null ? 1 : 0;
+    }
+
+    public SetEntry getEntry(String member) {
+        Double score = SearchbyName.get(member);
+
+        if (score == null) {
+            return null;
+        }
+
+        SetEntry entry = SearchbyScore.ceiling(
+                new SetEntry(member, score)
+        );
+
+        if (entry == null || !entry.member().equals(member)) {
+            return null;
+        }
+
+        return entry;
     }
 }
