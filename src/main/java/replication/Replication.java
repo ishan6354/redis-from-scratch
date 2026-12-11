@@ -131,9 +131,6 @@ public class Replication {
                 }
             }
 
-            // Do not read another byte here.
-            // The next byte belongs to the next RESP replication command.
-
             Map<String, String> snapshot = new HashMap<>();
 
             RDBReader.load(tempFile.toString(), snapshot);
@@ -176,33 +173,31 @@ public class Replication {
     }
 
     public static void listenForCommands(Socket socket) {
-        if (socket == null) throw new IllegalArgumentException("Socket cannot be null");
+        if (socket == null)
+            throw new IllegalArgumentException("Socket cannot be null");
 
         try (Socket masterSocket = socket) {
-            CountingInputStream input = new CountingInputStream(masterSocket.getInputStream());
+            CountingInputStream input =
+                    new CountingInputStream(masterSocket.getInputStream());
+
             OutputStream output = masterSocket.getOutputStream();
 
-            long controlBytes = 0;
-
             while (true) {
+                // Offset immediately before reading the current command.
                 long before = input.getCount();
 
                 List<String> command = RESPParser.parseCommand(input);
 
                 if (command == null) break;
-                if (command.isEmpty()) throw new IOException("Empty replication command");
-
-                long after = input.getCount();
+                if (command.isEmpty())
+                    throw new IOException("Empty replication command");
 
                 if (command.size() >= 2 &&
                         command.get(0).equalsIgnoreCase("REPLCONF") &&
                         command.get(1).equalsIgnoreCase("GETACK")) {
 
-                    controlBytes = Math.addExact(controlBytes, after - before);
-
                     long replicationOffset = Math.addExact(
-                            initialReplicationOffset,
-                            after - controlBytes
+                            initialReplicationOffset, before
                     );
 
                     sendCommand(output, "REPLCONF", "ACK",
