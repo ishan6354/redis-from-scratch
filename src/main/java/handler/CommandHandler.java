@@ -1049,6 +1049,36 @@ public class CommandHandler {
 
                     break;
                 }
+
+                case "GETBIT": {
+                    String key = args.get(1);
+                    long offset = Long.parseLong(args.get(2));
+
+                    if (offset < 0) {
+                        outputStream.write("-ERR bit offset is not an integer or out of range\r\n".getBytes());
+                        break;
+                    }
+
+                    String current = DataSignatures.cache.get(key);
+
+                    if (current == null || offset >= (long) current.length() * 8) {
+                        outputStream.write(":0\r\n".getBytes());
+                        break;
+                    }
+
+                    byte[] data = current.getBytes(StandardCharsets.ISO_8859_1);
+
+                    int byteIndex = (int) (offset / 8);
+                    int bitIndex = 7 - (int) (offset % 8);
+
+                    int mask = 1 << bitIndex;
+
+                    int bit = (data[byteIndex] & mask) == 0 ? 0 : 1;
+
+                    outputStream.write((":" + bit + "\r\n").getBytes());
+
+                    break;
+                }
             }
         }
 
