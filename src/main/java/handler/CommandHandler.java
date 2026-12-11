@@ -1616,6 +1616,45 @@ public class CommandHandler {
 
                     break;
                 }
+
+                case "AUTH": {
+                    String username = args.get(1);
+                    String password = args.get(2);
+
+                    ACLUser user = DataSignatures.users.get(username);
+
+                    if (user == null || !user.enabled) {
+                        outputStream.write(
+                                "-WRONGPASS invalid username-password pair or user is disabled.\r\n"
+                                        .getBytes(StandardCharsets.UTF_8)
+                        );
+                        break;
+                    }
+
+                    MessageDigest digest = MessageDigest.getInstance("SHA-256");
+                    byte[] hash = digest.digest(password.getBytes(StandardCharsets.UTF_8));
+
+                    StringBuilder hex = new StringBuilder();
+
+                    for (byte b : hash) {
+                        hex.append(String.format("%02x", b & 0xff));
+                    }
+
+                    String hashedPassword =  hex.toString();
+
+                    if (user.passwords.contains(hashedPassword)) {
+                        outputStream.write(
+                                "+OK\r\n".getBytes(StandardCharsets.UTF_8)
+                        );
+                    } else {
+                        outputStream.write(
+                                "-WRONGPASS invalid username-password pair or user is disabled.\r\n"
+                                        .getBytes(StandardCharsets.UTF_8)
+                        );
+                    }
+
+                    break;
+                }
             }
         }
 
