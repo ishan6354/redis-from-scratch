@@ -19,164 +19,267 @@ import java.util.regex.Pattern;
 
 public class CommandHandler {
 
-    public static void handle(List<String> args, OutputStream outputStream,
-                              boolean[] inTransaction, List<List<String>> transactionQueue,
-                              Map<String, Long> watchedKeys, ConnectionThread connection) throws IOException, InterruptedException, NoSuchAlgorithmException {
+    private static final ScheduledExecutorService scheduler =
+            Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "redis-key-expiration");
+                t.setDaemon(true);
+                return t;
+            });
 
-        String command = args.getFirst().toUpperCase(), header;
-        final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(1);
+    private static final String REPLICATION_ID =
+            "8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb";
 
-        if (DataSignatures.clientSubscriptions.containsKey(outputStream)) {
+    private static void handleExec(
+            OutputStream outputStream,
+            boolean[] inTransaction,
+            List<List<String>> transactionQueue,
+            Map<String, Long> watchedKeys,
+            ConnectionThread connection
+    ) throws IOException, InterruptedException, NoSuchAlgorithmException {
 
-            Set<String> allowedCommands = Set.of(
-                    "SUBSCRIBE",
-                    "UNSUBSCRIBE",
-                    "PSUBSCRIBE",
-                    "PUNSUBSCRIBE",
-                    "PING",
-                    "QUIT"
+        if (!inTransaction[0]) {
+            writeError(outputStream, "EXEC without MULTI");
+            return;
+        }
+
+        boolean modified = false;
+
+        synchronized (DataSignatures.keyVersions) {
+            for (Map.Entry<String, Long> entry : watchedKeys.entrySet()) {
+                long currentVersion = DataSignatures.keyVersions
+                        .getOrDefault(entry.getKey(), 0L);
+
+                if (currentVersion != entry.getValue()) {
+                    modified = true;
+                    break;
+                }
+            }
+        }
+
+        if (modified) {
+            outputStream.write("*-1\r\n".getBytes(StandardCharsets.UTF_8));
+        } else {
+            ByteArrayOutputStream temp = new ByteArrayOutputStream();
+
+            List<List<String>> commands = new ArrayList<>(transactionQueue);
+
+            for (List<String> cmd : commands) {
+                handle(
+                        cmd,
+                        temp,
+                        new boolean[]{false},
+                        new ArrayList<>(),
+                        watchedKeys,
+                        connection
+                );
+            }
+
+            outputStream.write(
+                    ("*" + commands.size() + "\r\n").getBytes(StandardCharsets.UTF_8)
             );
 
-            if (!allowedCommands.contains(command)) {
-                String response = "-ERR Can't execute '"
-                        + command.toLowerCase()
-                        + "' in subscribed mode\r\n";
+            outputStream.write(temp.toByteArray());
+        }
 
-                outputStream.write(response.getBytes(StandardCharsets.UTF_8));
-                outputStream.flush();
+        transactionQueue.clear();
+        watchedKeys.clear();
+        inTransaction[0] = false;
+    }
+
+    public static void handle(
+            List<String> args,
+            OutputStream outputStream,
+            boolean[] inTransaction,
+            List<List<String>> transactionQueue,
+            Map<String, Long> watchedKeys,
+            ConnectionThread connection
+    ) throws IOException, InterruptedException, NoSuchAlgorithmException {
+
+        if (args == null || args.isEmpty())
+            throw new IOException("Empty command");
+
+        if (outputStream == null)
+            throw new IOException("OutputStream cannot be null");
+
+        if (inTransaction == null || transactionQueue == null || watchedKeys == null)
+            throw new IOException("Invalid transaction state");
+
+        String command = args.get(0).toUpperCase(Locale.ROOT);
+
+        // Pub/Sub subscribed mode
+        if (DataSignatures.clientSubscriptions.containsKey(outputStream)) {
+            Set<String> allowed = Set.of("SUBSCRIBE", "UNSUBSCRIBE", "PING");
+
+            if (!allowed.contains(command)) {
+                writeError(outputStream,
+                        "Can't execute '" + command.toLowerCase(Locale.ROOT)
+                                + "' in subscribed mode");
                 return;
             }
         }
 
-        if (inTransaction[0] && !List.of("EXEC", "DISCARD", "MULTI", "WATCH", "UNWATCH").contains(command)) {
+        // Transaction command queuing
+        if (inTransaction[0] &&
+                !Set.of("EXEC", "DISCARD", "MULTI", "WATCH", "UNWATCH").contains(command)) {
+
             transactionQueue.add(new ArrayList<>(args));
-            outputStream.write("+QUEUED\r\n".getBytes(StandardCharsets.UTF_8));
-        } else {
+            writeSimple(outputStream, "QUEUED");
+            outputStream.flush();
+            return;
+        }
+
+        try {
             switch (command) {
 
+                // -----------------------------------------
+                // BASIC COMMANDS
+                // -----------------------------------------
+
                 case "PING": {
-
                     if (DataSignatures.clientSubscriptions.containsKey(outputStream)) {
-                        String response =
-                                "*2\r\n" +
-                                        "$4\r\npong\r\n" +
-                                        "$" + "".getBytes(StandardCharsets.UTF_8).length + "\r\n" + "\r\n";
-
-                        outputStream.write(response.getBytes(StandardCharsets.UTF_8));
-                        outputStream.flush();
-
+                        writeArrayBulk(outputStream,
+                                List.of("pong", args.size() > 1 ? args.get(1) : ""));
+                    } else if (args.size() == 1) {
+                        writeSimple(outputStream, "PONG");
                     } else {
-                        outputStream.write("+PONG\r\n".getBytes(StandardCharsets.UTF_8));
+                        requireArgs(args, 2);
+                        writeBulk(outputStream, args.get(1));
                     }
-
                     break;
                 }
 
-                case "REPLCONF":
+                case "ECHO": {
+                    requireArgs(args, 2);
+                    writeBulk(outputStream, args.get(1));
+                    break;
+                }
+
+                case "QUIT": {
+                    writeSimple(outputStream, "OK");
+                    break;
+                }
+
+                case "REPLCONF": {
+                    requireArgs(args, 2);
 
                     if (args.get(1).equalsIgnoreCase("ACK")) {
+                        requireArgs(args, 3);
                         ReplicationManager.acknowledge(
                                 outputStream,
                                 Long.parseLong(args.get(2))
                         );
-                        break;
+                    } else {
+                        writeSimple(outputStream, "OK");
                     }
-                    outputStream.write("+OK\r\n".getBytes(StandardCharsets.UTF_8));
-                    break;
-
-                case "PSYNC":
-                    outputStream.write("+FULLRESYNC 8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb 0\r\n".getBytes(StandardCharsets.UTF_8));
-                    byte[] emptyRDB = Base64.getDecoder().decode(
-                            "UkVESVMwMDEx+glyZWRpcy12ZXIFNy4yLjD6CnJlZGlzLWJpdHPAQPoFY3RpbWXCbQi8ZfoIdXNlZC1tZW3CsMQQAPoIYW9mLWJhc2XAAP/wbjv+wP9aog==");
-                    outputStream.write(("$" + emptyRDB.length + "\r\n").getBytes(StandardCharsets.UTF_8));
-                    outputStream.write(emptyRDB);
-                    ReplicationManager.addReplica(outputStream);
-                    break;
-
-                case "ECHO":{
-                    byte[] message = args.get(1).getBytes();
-                    outputStream.write(("$" + message.length + "\r\n").getBytes());
-                    outputStream.write(message);
-                    outputStream.write("\r\n".getBytes());
-                    break;}
-
-                case "SET":
-                    DataSignatures.cache.put(args.get(1), args.get(2));
-                    DataSignatures.markModified(args.get(1));
-
-                    if (args.size() == 5) {
-                        long ttl = Long.parseLong(args.get(4));
-                        if (args.get(3).equalsIgnoreCase("EX")) ttl *= 1000;
-                        scheduler.schedule(() -> DataSignatures.cache.remove(args.get(1)), ttl, TimeUnit.MILLISECONDS);
-                    }
-
-                    AOFWriter.append(args);
-
-                    if (!ServerConfig.isReplica && !PersistenceConfig.isReplaying())
-                        ReplicationManager.propagateCommand(args);
-
-                    outputStream.write("+OK\r\n".getBytes(StandardCharsets.UTF_8));
-                    break;
-
-                case "GET": {
-                    String value = DataSignatures.cache.get(args.get(1));
-
-                    if (value == null)
-                        outputStream.write("$-1\r\n".getBytes());
-                    else {
-                        byte[] data = value.getBytes();
-                        outputStream.write(("$" + data.length + "\r\n").getBytes());
-                        outputStream.write(data);
-                        outputStream.write("\r\n".getBytes());
-                    }
-
                     break;
                 }
 
-                case "RPUSH":
-                case "LPUSH": {
-                    List<String> list = DataSignatures.listKeys.computeIfAbsent(args.get(1), k -> new ArrayList<>());
-                    int size;
+                case "PSYNC": {
+                    sendFullResync(outputStream);
+                    break;
+                }
 
-                    synchronized (list) {
-                        for (int i = 2; i < args.size(); i++)
-                            if (command.equals("RPUSH"))
-                                list.add(args.get(i));
-                            else
-                                list.addFirst(args.get(i));
+                // -----------------------------------------
+                // STRING COMMANDS
+                // -----------------------------------------
 
-                        DataSignatures.markModified(args.get(1));
-                        list.notifyAll();
-                        size = list.size();
+                case "SET": {
+                    handleSet(args, outputStream);
+                    break;
+                }
+
+                case "GET": {
+                    requireArgs(args, 2);
+                    writeBulk(outputStream, DataSignatures.cache.get(args.get(1)));
+                    break;
+                }
+
+                case "INCR": {
+                    requireArgs(args, 2);
+
+                    String key = args.get(1);
+                    long value;
+
+                    synchronized (DataSignatures.keyVersions) {
+                        String current = DataSignatures.cache.get(key);
+
+                        value = current == null
+                                ? 1
+                                : Math.addExact(Long.parseLong(current), 1);
+
+                        DataSignatures.cache.put(key, String.valueOf(value));
+                        DataSignatures.markModified(key);
                     }
 
-                    AOFWriter.append(args);
+                    persistAndPropagate(args);
+                    writeInteger(outputStream, value);
+                    break;
+                }
 
-                    outputStream.write((":" + size + "\r\n").getBytes());
+                // -----------------------------------------
+                // LIST COMMANDS
+                // -----------------------------------------
+
+                case "RPUSH":
+                case "LPUSH": {
+                    requireArgs(args, 3);
+
+                    String key = args.get(1);
+
+                    List<String> list =
+                            DataSignatures.listKeys.computeIfAbsent(
+                                    key, k -> new ArrayList<>()
+                            );
+
+                    int size;
+
+                    synchronized (DataSignatures.keyVersions) {
+                        synchronized (list) {
+                            for (int i = 2; i < args.size(); i++) {
+                                if (command.equals("RPUSH"))
+                                    list.add(args.get(i));
+                                else
+                                    list.add(0, args.get(i));
+                            }
+
+                            DataSignatures.markModified(key);
+                            list.notifyAll();
+                            size = list.size();
+                        }
+                    }
+
+                    persistAndPropagate(args);
+                    writeInteger(outputStream, size);
                     break;
                 }
 
                 case "LLEN": {
+                    requireArgs(args, 2);
+
                     List<String> list = DataSignatures.listKeys.get(args.get(1));
                     int size = 0;
 
-                    if (list != null)
+                    if (list != null) {
                         synchronized (list) {
                             size = list.size();
                         }
+                    }
 
-                    outputStream.write((":" + size + "\r\n").getBytes(StandardCharsets.UTF_8));
+                    writeInteger(outputStream, size);
                     break;
                 }
 
                 case "LRANGE": {
+                    requireArgs(args, 4);
+
                     List<String> list = DataSignatures.listKeys.get(args.get(1));
                     List<String> result = new ArrayList<>();
 
-                    if (list != null)
+                    if (list != null) {
                         synchronized (list) {
                             int size = list.size();
-                            int start = Integer.parseInt(args.get(2)), stop = Integer.parseInt(args.get(3));
+                            int start = Integer.parseInt(args.get(2));
+                            int stop = Integer.parseInt(args.get(3));
 
                             if (start < 0) start += size;
                             if (stop < 0) stop += size;
@@ -184,463 +287,96 @@ public class CommandHandler {
                             start = Math.max(0, start);
                             stop = Math.min(size - 1, stop);
 
-                            if (start < size && start <= stop)
-                                for (int i = start; i <= stop; i++)
-                                    result.add(list.get(i));
+                            for (int i = start; i <= stop && i < size; i++) {
+                                if (i >= 0) result.add(list.get(i));
+                            }
                         }
-
-                    StringBuilder res = new StringBuilder("*").append(result.size()).append("\r\n");
-
-                    for (String element : result) {
-                        byte[] bytes = element.getBytes(StandardCharsets.UTF_8);
-                        res.append("$").append(bytes.length).append("\r\n").append(element).append("\r\n");
                     }
 
-                    outputStream.write(res.toString().getBytes(StandardCharsets.UTF_8));
+                    writeArrayBulk(outputStream, result);
                     break;
                 }
 
                 case "LPOP": {
-                    List<String> list = DataSignatures.listKeys.get(args.get(1));
-                    String response;
-                    boolean removed = false;
-
-                    if (list == null)
-                        response = args.size() == 2 ? "$-1\r\n" : "*0\r\n";
-
-                    else
-                        synchronized (list) {
-                            if (list.isEmpty())
-                                response = args.size() == 2 ? "$-1\r\n" : "*0\r\n";
-
-                            else if (args.size() == 2) {
-                                String element = list.removeFirst();
-                                removed = true;
-
-                                DataSignatures.markModified(args.get(1));
-
-                                byte[] bytes = element.getBytes(StandardCharsets.UTF_8);
-                                response = "$" + bytes.length + "\r\n" + element + "\r\n";
-                            }
-
-                            else {
-                                int count = Integer.parseInt(args.get(2));
-                                int removeCount = Math.min(count, list.size());
-
-                                List<String> removedElements = new ArrayList<>();
-
-                                for (int i = 0; i < removeCount; i++)
-                                    removedElements.add(list.removeFirst());
-
-                                if (removeCount > 0) {
-                                    removed = true;
-                                    DataSignatures.markModified(args.get(1));
-                                }
-
-                                StringBuilder sb = new StringBuilder("*").append(removedElements.size()).append("\r\n");
-
-                                for (String element : removedElements) {
-                                    byte[] bytes = element.getBytes(StandardCharsets.UTF_8);
-                                    sb.append("$").append(bytes.length).append("\r\n")
-                                            .append(element).append("\r\n");
-                                }
-
-                                response = sb.toString();
-                            }
-                        }
-
-                    if (removed)
-                        AOFWriter.append(args);
-
-                    outputStream.write(response.getBytes(StandardCharsets.UTF_8));
+                    handleLPop(args, outputStream);
                     break;
                 }
 
                 case "BLPOP": {
-                    double timeout = Double.parseDouble(args.get(2));
-                    List<String> list = DataSignatures.listKeys.computeIfAbsent(args.get(1), k -> new ArrayList<>());
-
-                    StringBuilder response = new StringBuilder();
-                    boolean removed = false;
-
-                    synchronized (list) {
-                        long deadline = System.nanoTime() + (long) (timeout * 1_000_000_000L);
-
-                        while (list.isEmpty()) {
-                            if (timeout == 0)
-                                list.wait();
-                            else {
-                                long remaining = deadline - System.nanoTime();
-
-                                if (remaining <= 0)
-                                    break;
-
-                                list.wait(remaining / 1_000_000, (int) (remaining % 1_000_000));
-                            }
-                        }
-
-                        if (list.isEmpty())
-                            response.append("*-1\r\n");
-
-                        else {
-                            String element = list.removeFirst();
-                            removed = true;
-
-                            DataSignatures.markModified(args.get(1));
-
-                            response.append("*2\r\n$")
-                                    .append(args.get(1).getBytes(StandardCharsets.UTF_8).length)
-                                    .append("\r\n")
-                                    .append(args.get(1))
-                                    .append("\r\n");
-
-                            byte[] bytes = element.getBytes(StandardCharsets.UTF_8);
-
-                            response.append("$")
-                                    .append(bytes.length)
-                                    .append("\r\n")
-                                    .append(element)
-                                    .append("\r\n");
-                        }
-                    }
-
-                    if (removed)
-                        AOFWriter.append(List.of("LPOP", args.get(1)));
-
-                    outputStream.write(response.toString().getBytes(StandardCharsets.UTF_8));
+                    handleBLPop(args, outputStream);
                     break;
                 }
+
+                // -----------------------------------------
+                // TYPE
+                // -----------------------------------------
 
                 case "TYPE": {
+                    requireArgs(args, 2);
+
                     String key = args.get(1);
 
-                    String response = DataSignatures.cache.containsKey(key) ? "+string\r\n"
-                            : DataSignatures.listKeys.containsKey(key) ? "+list\r\n"
-                            : DataSignatures.streams.containsKey(key) ? "+stream\r\n" : "+none\r\n";
+                    String type =
+                            DataSignatures.cache.containsKey(key) ? "string" :
+                                    DataSignatures.listKeys.containsKey(key) ? "list" :
+                                            DataSignatures.streams.containsKey(key) ? "stream" :
+                                                    DataSignatures.sortedSets.containsKey(key) ? "zset" :
+                                                            "none";
 
-                    outputStream.write(response.getBytes(StandardCharsets.UTF_8));
+                    writeSimple(outputStream, type);
                     break;
                 }
 
+                // -----------------------------------------
+                // STREAM COMMANDS
+                // -----------------------------------------
+
                 case "XADD": {
-                    String key = args.get(1), id = args.get(2), response;
-
-                    Map<String, String> fields = new LinkedHashMap<>();
-
-                    for (int i = 3; i < args.size(); i += 2)
-                        fields.put(args.get(i), args.get(i + 1));
-
-                    List<StreamEntry> stream = DataSignatures.streams.computeIfAbsent(key, k -> new ArrayList<>());
-
-                    synchronized (stream) {
-                        String[] last = stream.isEmpty() ? null : stream.getLast().id().split("-");
-
-                        long lastTime = last == null ? -1 : Long.parseLong(last[0]);
-                        long lastSeq = last == null ? -1 : Long.parseLong(last[1]);
-
-                        if (id.equals("*") || id.endsWith("-*")) {
-                            long timestamp = id.equals("*") ? System.currentTimeMillis()
-                                    : Long.parseLong(id.substring(0, id.length() - 2));
-
-                            if (timestamp < lastTime) {
-                                outputStream.write("-ERR The ID specified in XADD is equal or smaller than the target stream top item\r\n".getBytes());
-                                break;
-                            }
-
-                            long sequence = timestamp == 0 ? 1 : 0;
-
-                            if (timestamp == lastTime)
-                                sequence = lastSeq + 1;
-
-                            id = timestamp + "-" + sequence;
-                        }
-
-                        String[] parts = id.split("-");
-
-                        long time = Long.parseLong(parts[0]);
-                        long seq = Long.parseLong(parts[1]);
-
-                        if (time == 0 && seq == 0) {
-                            outputStream.write("-ERR The ID specified in XADD must be greater than 0-0\r\n".getBytes());
-                            break;
-                        }
-
-                        if (last != null && (time < lastTime || (time == lastTime && seq <= lastSeq))) {
-                            outputStream.write("-ERR The ID specified in XADD is equal or smaller than the target stream top item\r\n".getBytes());
-                            break;
-                        }
-
-                        stream.add(new StreamEntry(id, fields));
-
-                        DataSignatures.markModified(key);
-                        stream.notifyAll();
-                    }
-
-                    // Persist the actual generated ID, not "*".
-                    List<String> aofArgs = new ArrayList<>(args);
-                    aofArgs.set(2, id);
-
-                    AOFWriter.append(aofArgs);
-
-                    response = "$" + id.length() + "\r\n" + id + "\r\n";
-
-                    outputStream.write(response.getBytes());
+                    handleXAdd(args, outputStream);
                     break;
                 }
 
                 case "XRANGE": {
-                    String key = args.get(1), start = args.get(2), end = args.get(3);
-
-                    Comparator<String> comparator = (a, b) -> {
-                        String[] x = a.split("-"), y = b.split("-");
-
-                        int cmp = Long.compare(Long.parseLong(x[0]), Long.parseLong(y[0]));
-
-                        return cmp != 0 ? cmp : Long.compare(Long.parseLong(x[1]), Long.parseLong(y[1]));
-                    };
-
-                    List<StreamEntry> stream = DataSignatures.streams.get(key);
-                    List<StreamEntry> matches;
-
-                    if (stream == null)
-                        matches = List.of();
-
-                    else
-                        synchronized (stream) {
-                            matches = stream.stream()
-                                    .filter(e -> (start.equals("-") || comparator.compare(e.id(), start) >= 0)
-                                            && (end.equals("+") || comparator.compare(e.id(), end) <= 0))
-                                    .toList();
-                        }
-
-                    StringBuilder result = new StringBuilder("*").append(matches.size()).append("\r\n");
-
-                    for (StreamEntry e : matches) {
-                        result.append("*2\r\n$").append(e.id().length()).append("\r\n").append(e.id())
-                                .append("\r\n*").append(e.fields().size() * 2).append("\r\n");
-
-                        e.fields().forEach((f, v) -> result.append("$").append(f.length()).append("\r\n")
-                                .append(f).append("\r\n$").append(v.length()).append("\r\n").append(v).append("\r\n"));
-                    }
-
-                    outputStream.write(result.toString().getBytes());
+                    handleXRange(args, outputStream);
                     break;
                 }
 
                 case "XREAD": {
-                    switch (args.get(1).toUpperCase()) {
-
-                        case "STREAMS": {
-                            int n = (args.size() - 2) / 2;
-
-                            List<String> keys = args.subList(2, 2 + n);
-                            List<String> ids = args.subList(2 + n, args.size());
-
-                            Comparator<String> cmp = (a, b) -> {
-                                String[] x = a.split("-"), y = b.split("-");
-
-                                int c = Long.compare(Long.parseLong(x[0]), Long.parseLong(y[0]));
-
-                                return c != 0 ? c : Long.compare(Long.parseLong(x[1]), Long.parseLong(y[1]));
-                            };
-
-                            Map<String, List<StreamEntry>> found = new LinkedHashMap<>();
-
-                            for (int i = 0; i < n; i++) {
-                                String key = keys.get(i), id = ids.get(i);
-
-                                List<StreamEntry> s = DataSignatures.streams.get(key);
-
-                                if (s == null)
-                                    continue;
-
-                                synchronized (s) {
-                                    List<StreamEntry> m = s.stream()
-                                            .filter(e -> cmp.compare(e.id(), id) > 0)
-                                            .toList();
-
-                                    if (!m.isEmpty())
-                                        found.put(key, m);
-                                }
-                            }
-
-                            if (found.isEmpty()) {
-                                outputStream.write("*-1\r\n".getBytes());
-                                break;
-                            }
-
-                            StringBuilder r = new StringBuilder("*").append(found.size()).append("\r\n");
-
-                            found.forEach((k, entries) -> {
-                                r.append("*2\r\n$").append(k.length()).append("\r\n").append(k)
-                                        .append("\r\n*").append(entries.size()).append("\r\n");
-
-                                entries.forEach(e -> {
-                                    r.append("*2\r\n$").append(e.id().length()).append("\r\n").append(e.id())
-                                            .append("\r\n*").append(e.fields().size() * 2).append("\r\n");
-
-                                    e.fields().forEach((f, v) -> r.append("$").append(f.length()).append("\r\n")
-                                            .append(f).append("\r\n$").append(v.length()).append("\r\n").append(v).append("\r\n"));
-                                });
-                            });
-
-                            outputStream.write(r.toString().getBytes());
-                            break;
-                        }
-
-                        case "BLOCK": {
-                            Comparator<String> comparator = (a, b) -> {
-                                String[] x = a.split("-"), y = b.split("-");
-
-                                int first = Long.compare(Long.parseLong(x[0]), Long.parseLong(y[0]));
-
-                                return first != 0 ? first : Long.compare(Long.parseLong(x[1]), Long.parseLong(y[1]));
-                            };
-
-                            long timeout = Long.parseLong(args.get(2));
-
-                            String key = args.get(4), startId = args.get(5);
-
-                            List<StreamEntry> stream = DataSignatures.streams.computeIfAbsent(key, k -> new ArrayList<>());
-
-                            long startTime = System.nanoTime();
-
-                            if (startId.equals("$"))
-                                synchronized (stream) {
-                                    startId = stream.isEmpty() ? "0-0" : stream.getLast().id();
-                                }
-
-                            String lastId = startId;
-
-                            synchronized (stream) {
-                                while (true) {
-                                    List<StreamEntry> result = stream.stream()
-                                            .filter(e -> comparator.compare(e.id(), lastId) > 0)
-                                            .toList();
-
-                                    if (!result.isEmpty()) {
-                                        StringBuilder response = new StringBuilder("*1\r\n*2\r\n$")
-                                                .append(key.length()).append("\r\n").append(key)
-                                                .append("\r\n*").append(result.size()).append("\r\n");
-
-                                        for (StreamEntry e : result) {
-                                            response.append("*2\r\n$").append(e.id().length()).append("\r\n")
-                                                    .append(e.id()).append("\r\n*").append(e.fields().size() * 2).append("\r\n");
-
-                                            for (var field : e.fields().entrySet())
-                                                response.append("$").append(field.getKey().length()).append("\r\n")
-                                                        .append(field.getKey()).append("\r\n$")
-                                                        .append(field.getValue().length()).append("\r\n")
-                                                        .append(field.getValue()).append("\r\n");
-                                        }
-
-                                        outputStream.write(response.toString().getBytes());
-                                        outputStream.flush();
-                                        break;
-                                    }
-
-                                    long elapsed = (System.nanoTime() - startTime) / 1_000_000;
-                                    long remaining = timeout - elapsed;
-
-                                    if (timeout != 0 && remaining <= 0) {
-                                        outputStream.write("*-1\r\n".getBytes());
-                                        break;
-                                    }
-
-                                    try {
-                                        if (timeout == 0)
-                                            stream.wait();
-                                        else
-                                            stream.wait(remaining);
-
-                                    } catch (InterruptedException e) {
-                                        Thread.currentThread().interrupt();
-                                        break;
-                                    }
-                                }
-                            }
-
-                            break;
-                        }
-                    }
-
+                    handleXRead(args, outputStream);
                     break;
                 }
 
-                case "INCR": {
-                    String key = args.get(1);
+                // -----------------------------------------
+                // TRANSACTIONS
+                // -----------------------------------------
 
-                    try {
-                        long val;
-
-                        synchronized (DataSignatures.cache) {
-                            String v = DataSignatures.cache.get(key);
-
-                            val = v == null ? 1 : Math.addExact(Long.parseLong(v), 1);
-
-                            DataSignatures.cache.put(key, String.valueOf(val));
-                            DataSignatures.markModified(key);
-                        }
-
-                        // Persist only after successful increment.
-                        AOFWriter.append(args);
-
-                        if (!ServerConfig.isReplica && !PersistenceConfig.isReplaying())
-                            ReplicationManager.propagateCommand(args);
-
-                        outputStream.write((":" + val + "\r\n").getBytes());
-
-                    } catch (NumberFormatException | ArithmeticException e) {
-                        outputStream.write("-ERR value is not an integer or out of range\r\n".getBytes());
+                case "MULTI": {
+                    if (inTransaction[0]) {
+                        writeError(outputStream, "MULTI calls cannot be nested");
+                        break;
                     }
 
-                    outputStream.flush();
-                    break;
-                }
-
-                case "MULTI":
                     inTransaction[0] = true;
                     transactionQueue.clear();
 
-                    outputStream.write("+OK\r\n".getBytes());
-                    break;
-
-                case "EXEC": {
-                    if (!inTransaction[0]) {
-                        outputStream.write("-ERR EXEC without MULTI\r\n".getBytes());
-                        break;
-                    }
-
-                    boolean modified = false;
-
-                    for (var entry : watchedKeys.entrySet())
-                        if (!Objects.equals(DataSignatures.keyVersions.getOrDefault(entry.getKey(), 0L), entry.getValue())) {
-                            modified = true;
-                            break;
-                        }
-
-                    if (modified)
-                        outputStream.write("*-1\r\n".getBytes());
-
-                    else {
-                        ByteArrayOutputStream temp = new ByteArrayOutputStream();
-
-                        for (List<String> cmd : transactionQueue)
-                            handle(cmd, temp, new boolean[]{false}, new ArrayList<>(), watchedKeys,connection);
-
-                        outputStream.write(("*" + transactionQueue.size() + "\r\n").getBytes());
-                        outputStream.write(temp.toByteArray());
-                    }
-
-                    transactionQueue.clear();
-                    watchedKeys.clear();
-                    inTransaction[0] = false;
+                    writeSimple(outputStream, "OK");
                     break;
                 }
 
-                case "DISCARD":
+                case "EXEC": {
+                    handleExec(
+                            outputStream,
+                            inTransaction,
+                            transactionQueue,
+                            watchedKeys,
+                            connection
+                    );
+                    break;
+                }
+
+                case "DISCARD": {
                     if (!inTransaction[0]) {
-                        outputStream.write("-ERR DISCARD without MULTI\r\n".getBytes());
+                        writeError(outputStream, "DISCARD without MULTI");
                         break;
                     }
 
@@ -648,47 +384,71 @@ public class CommandHandler {
                     watchedKeys.clear();
                     inTransaction[0] = false;
 
-                    outputStream.write("+OK\r\n".getBytes());
+                    writeSimple(outputStream, "OK");
                     break;
+                }
 
-                case "WATCH":
+                case "WATCH": {
                     if (inTransaction[0]) {
-                        outputStream.write("-ERR WATCH inside MULTI is not allowed\r\n".getBytes());
+                        writeError(outputStream, "WATCH inside MULTI is not allowed");
                         break;
                     }
 
-                    for (int i = 1; i < args.size(); i++) {
-                        String key = args.get(i);
-                        watchedKeys.put(key, DataSignatures.keyVersions.getOrDefault(key, 0L));
+                    requireArgs(args, 2);
+
+                    synchronized (DataSignatures.keyVersions) {
+                        for (int i = 1; i < args.size(); i++) {
+                            String key = args.get(i);
+
+                            watchedKeys.put(
+                                    key,
+                                    DataSignatures.keyVersions.getOrDefault(key, 0L)
+                            );
+                        }
                     }
 
-                    outputStream.write("+OK\r\n".getBytes());
+                    writeSimple(outputStream, "OK");
                     break;
+                }
 
-                case "UNWATCH":
+                case "UNWATCH": {
                     watchedKeys.clear();
-                    outputStream.write("+OK\r\n".getBytes());
+                    writeSimple(outputStream, "OK");
                     break;
+                }
+
+                // -----------------------------------------
+                // REPLICATION
+                // -----------------------------------------
 
                 case "INFO": {
-                    String role = ServerConfig.isReplica ? "slave" : "master";
+                    String info = "";
 
-                    String info = args.contains("replication")
-                            ? "# replication.Replication\r\nrole:" + role + "\r\nconnected_slaves:0\r\n"
-                            + "master_replid:8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb\r\nmaster_repl_offset:0\r\n"
-                            : "";
+                    if (args.size() > 1 &&
+                            args.get(1).equalsIgnoreCase("replication")) {
 
-                    byte[] bytes = info.getBytes(StandardCharsets.UTF_8);
+                        String role = ServerConfig.isReplica ? "slave" : "master";
 
-                    outputStream.write(("$" + bytes.length + "\r\n").getBytes(StandardCharsets.UTF_8));
-                    outputStream.write(bytes);
-                    outputStream.write("\r\n".getBytes(StandardCharsets.UTF_8));
+                        info = "# Replication\r\n"
+                                + "role:" + role + "\r\n"
+                                + "connected_slaves:0\r\n"
+                                + "master_replid:" + REPLICATION_ID + "\r\n"
+                                + "master_repl_offset:"
+                                + ReplicationManager.getMasterOffset() + "\r\n";
+                    }
+
+                    writeBulk(outputStream, info);
                     break;
                 }
 
                 case "WAIT": {
+                    requireArgs(args, 3);
+
                     int required = Integer.parseInt(args.get(1));
                     long timeout = Long.parseLong(args.get(2));
+
+                    if (required < 0 || timeout < 0)
+                        throw new IllegalArgumentException("Invalid WAIT arguments");
 
                     long offset = ReplicationManager.getMasterOffset();
 
@@ -696,293 +456,268 @@ public class CommandHandler {
                             List.of("REPLCONF", "GETACK", "*"), false
                     );
 
-                    try {
-                        int count = ReplicationManager.waitForReplicas(offset, required, timeout);
+                    int count = ReplicationManager.waitForReplicas(
+                            offset, required, timeout
+                    );
 
-                        outputStream.write((":" + count + "\r\n").getBytes(StandardCharsets.UTF_8));
-
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                        outputStream.write((":0\r\n").getBytes(StandardCharsets.UTF_8));
-                    }
-
+                    writeInteger(outputStream, count);
                     break;
                 }
+
+                // -----------------------------------------
+                // CONFIG
+                // -----------------------------------------
 
                 case "CONFIG": {
-                    if (args.get(1).equalsIgnoreCase("GET")) {
-                        String key = args.get(2);
-                        String value = "";
+                    requireArgs(args, 3);
 
-                        switch (key.toLowerCase()) {
-                            case "dir":
-                                value = PersistenceConfig.getDir();
-                                break;
+                    if (!args.get(1).equalsIgnoreCase("GET"))
+                        break;
 
-                            case "dbfilename":
-                                value = PersistenceConfig.getDbfilename();
-                                break;
+                    String key = args.get(2).toLowerCase(Locale.ROOT);
 
-                            case "appendonly":
-                                value = PersistenceConfig.getAppendonly();
-                                break;
+                    String value = switch (key) {
+                        case "dir" -> PersistenceConfig.getDir();
+                        case "dbfilename" -> PersistenceConfig.getDbfilename();
+                        case "appendonly" -> PersistenceConfig.getAppendonly();
+                        case "appenddirname" -> PersistenceConfig.getAppenddirname();
+                        case "appendfilename" -> PersistenceConfig.getAppendfilename();
+                        case "appendfsync" -> PersistenceConfig.getAppendfsync();
+                        default -> null;
+                    };
 
-                            case "appenddirname":
-                                value = PersistenceConfig.getAppenddirname();
-                                break;
-
-                            case "appendfilename":
-                                value = PersistenceConfig.getAppendfilename();
-                                break;
-
-                            case "appendfsync":
-                                value = PersistenceConfig.getAppendfsync();
-                                break;
-                        }
-
-                        String response = "*2\r\n"
-                                + "$" + key.length() + "\r\n" + key + "\r\n"
-                                + "$" + value.getBytes(StandardCharsets.UTF_8).length
-                                + "\r\n" + value + "\r\n";
-
-                        outputStream.write(response.getBytes(StandardCharsets.UTF_8));
+                    if (value == null) {
+                        outputStream.write("*0\r\n".getBytes(StandardCharsets.UTF_8));
+                    } else {
+                        writeArrayBulk(outputStream, List.of(key, value));
                     }
 
                     break;
                 }
 
+                // -----------------------------------------
+                // KEYS
+                // -----------------------------------------
+
                 case "KEYS": {
-                    String pattern = args.get(1);
+                    requireArgs(args, 2);
 
                     Set<String> keys = new HashSet<>();
 
                     keys.addAll(DataSignatures.cache.keySet());
-                    keys.addAll(DataSignatures.streams.keySet());
                     keys.addAll(DataSignatures.listKeys.keySet());
+                    keys.addAll(DataSignatures.streams.keySet());
+                    keys.addAll(DataSignatures.sortedSets.keySet());
 
-                    Pattern regex = Pattern.compile(globtoRegex.globToRegex(pattern));
-
-                    List<String> matchingKeys = new ArrayList<>();
-
-                    for (String key : keys)
-                        if (regex.matcher(key).matches())
-                            matchingKeys.add(key);
-
-                    StringBuilder response = new StringBuilder();
-
-                    response.append("*").append(matchingKeys.size()).append("\r\n");
-
-                    for (String key : matchingKeys) {
-                        byte[] bytes = key.getBytes(StandardCharsets.UTF_8);
-
-                        response.append("$").append(bytes.length).append("\r\n");
-                        response.append(key).append("\r\n");
-                    }
-
-                    outputStream.write(response.toString().getBytes(StandardCharsets.UTF_8));
-                    outputStream.flush();
-
-                    break;
-                }
-                case "SUBSCRIBE": {
-
-                    String channel = args.get(1);
-
-                    DataSignatures.subscribe(outputStream, channel);
-                    int count = DataSignatures.clientSubscriptions
-                            .get(outputStream)
-                            .size();
-
-                    String response =
-                            "*3\r\n" +
-                                    "$9\r\nsubscribe\r\n" +
-                                    "$" + channel.getBytes(StandardCharsets.UTF_8).length + "\r\n" +
-                                    channel + "\r\n" +
-                                    ":" + count + "\r\n";
-
-                    outputStream.write(response.getBytes(StandardCharsets.UTF_8));
-                    outputStream.flush();
-
-                    break;
-                }
-
-                case "PUBLISH": {
-
-                    String channel = args.get(1);
-                    String message = args.get(2);
-
-                    Set<OutputStream> clients = DataSignatures.subscriptions.get(channel);
-
-                    int count = clients == null ? 0 : clients.size();
-
-                    if (clients != null) {
-
-                        String response =
-                                "*3\r\n" +
-                                        "$7\r\nmessage\r\n" +
-                                        "$" + channel.getBytes(StandardCharsets.UTF_8).length + "\r\n" +
-                                        channel + "\r\n" +
-                                        "$" + message.getBytes(StandardCharsets.UTF_8).length + "\r\n" +
-                                        message + "\r\n";
-
-                        byte[] responseBytes = response.getBytes(StandardCharsets.UTF_8);
-
-                        for (OutputStream client : clients) {
-                            synchronized (client) {
-                                client.write(responseBytes);
-                                client.flush();
-                            }
-                        }
-                    }
-
-                    // Respond to the publisher
-                    outputStream.write(
-                            (":" + count + "\r\n").getBytes(StandardCharsets.UTF_8)
+                    Pattern regex = Pattern.compile(
+                            globtoRegex.globToRegex(args.get(1))
                     );
-                    outputStream.flush();
+
+                    List<String> matches = keys.stream()
+                            .filter(key -> regex.matcher(key).matches())
+                            .sorted()
+                            .toList();
+
+                    writeArrayBulk(outputStream, matches);
+                    break;
+                }
+
+                // -----------------------------------------
+                // PUB/SUB
+                // -----------------------------------------
+
+                case "SUBSCRIBE": {
+                    requireArgs(args, 2);
+
+                    for (int i = 1; i < args.size(); i++) {
+                        String channel = args.get(i);
+
+                        DataSignatures.subscribe(outputStream, channel);
+
+                        int count = DataSignatures.clientSubscriptions
+                                .get(outputStream).size();
+
+                        writePubSubResponse(
+                                outputStream, "subscribe", channel, count
+                        );
+                    }
 
                     break;
                 }
 
                 case "UNSUBSCRIBE": {
+                    Set<String> channels = DataSignatures.clientSubscriptions
+                            .getOrDefault(outputStream, Set.of());
 
-                    String channel = args.get(1);
+                    List<String> targets = args.size() > 1
+                            ? args.subList(1, args.size())
+                            : new ArrayList<>(channels);
 
-                    DataSignatures.unsubscribe(outputStream, channel);
+                    if (targets.isEmpty()) {
+                        writePubSubResponse(outputStream, "unsubscribe", null, 0);
+                        break;
+                    }
 
-                    int count = DataSignatures.clientSubscriptions
-                            .getOrDefault(outputStream, Set.of())
-                            .size();
+                    for (String channel : targets) {
+                        DataSignatures.unsubscribe(outputStream, channel);
 
-                    String response =
-                            "*3\r\n" +
-                                    "$11\r\nunsubscribe\r\n" +
-                                    "$" + channel.getBytes(StandardCharsets.UTF_8).length + "\r\n" +
-                                    channel + "\r\n" +
-                                    ":" + count + "\r\n";
+                        int count = DataSignatures.clientSubscriptions
+                                .getOrDefault(outputStream, Set.of()).size();
 
-                    outputStream.write(response.getBytes(StandardCharsets.UTF_8));
-                    outputStream.flush();
+                        writePubSubResponse(
+                                outputStream, "unsubscribe", channel, count
+                        );
+                    }
 
                     break;
                 }
 
+                case "PUBLISH": {
+                    requireArgs(args, 3);
+
+                    String channel = args.get(1);
+                    String message = args.get(2);
+
+                    Set<OutputStream> clients =
+                            DataSignatures.subscriptions.get(channel);
+
+                    int delivered = 0;
+
+                    if (clients != null) {
+                        byte[] response = encodeArray(
+                                List.of("message", channel, message)
+                        );
+
+                        for (OutputStream client : clients) {
+                            try {
+                                synchronized (client) {
+                                    client.write(response);
+                                    client.flush();
+                                }
+
+                                delivered++;
+
+                            } catch (IOException e) {
+                                DataSignatures.unsubscribe(client, channel);
+                            }
+                        }
+                    }
+
+                    writeInteger(outputStream, delivered);
+                    break;
+                }
+
+                // -----------------------------------------
+                // SORTED SETS
+                // -----------------------------------------
+
                 case "ZADD": {
+                    requireArgs(args, 4);
+
                     String key = args.get(1);
                     double score = Double.parseDouble(args.get(2));
                     String member = args.get(3);
+
+                    if (Double.isNaN(score))
+                        throw new IllegalArgumentException("Invalid sorted-set score");
 
                     SortedSetEntries sortedSet =
                             DataSignatures.sortedSets.computeIfAbsent(
                                     key, k -> new SortedSetEntries()
                             );
 
-                    int added = sortedSet.add(score, member);
+                    int added;
+                    boolean changed;
 
-                    outputStream.write(
-                            (":" + added + "\r\n")
-                                    .getBytes(StandardCharsets.UTF_8)
-                    );
+                    synchronized (DataSignatures.keyVersions) {
+                        Double oldScore = sortedSet.getScore(member);
 
+                        added = sortedSet.add(score, member);
+
+                        changed = oldScore == null ||
+                                Double.compare(oldScore, score) != 0;
+
+                        if (changed)
+                            DataSignatures.markModified(key);
+                    }
+
+                    if (changed)
+                        persistAndPropagate(args);
+
+                    writeInteger(outputStream, added);
                     break;
                 }
 
                 case "ZRANK": {
-                    String key = args.get(1);
-                    String member = args.get(2);
+                    requireArgs(args, 3);
 
                     SortedSetEntries sortedSet =
-                            DataSignatures.sortedSets.get(key);
+                            DataSignatures.sortedSets.get(args.get(1));
 
                     Integer rank = sortedSet == null
                             ? null
-                            : sortedSet.rank(member);
+                            : sortedSet.rank(args.get(2));
 
-                    if (rank == null) {
-                        outputStream.write("$-1\r\n".getBytes(StandardCharsets.UTF_8));
-                    } else {
-                        outputStream.write(
-                                (":" + rank + "\r\n")
-                                        .getBytes(StandardCharsets.UTF_8)
-                        );
-                    }
+                    if (rank == null)
+                        writeNullBulk(outputStream);
+                    else
+                        writeInteger(outputStream, rank);
 
                     break;
                 }
 
                 case "ZRANGE": {
-                    String key = args.get(1);
-                    int start = Integer.parseInt(args.get(2));
-                    int stop = Integer.parseInt(args.get(3));
+                    requireArgs(args, 4);
 
                     SortedSetEntries sortedSet =
-                            DataSignatures.sortedSets.get(key);
+                            DataSignatures.sortedSets.get(args.get(1));
 
                     List<String> result = sortedSet == null
                             ? List.of()
-                            : sortedSet.range(start, stop);
-
-                    StringBuilder response = new StringBuilder();
-
-                    response.append("*").append(result.size()).append("\r\n");
-
-                    for (String member : result) {
-                        response.append("$")
-                                .append(member.getBytes(StandardCharsets.UTF_8).length)
-                                .append("\r\n")
-                                .append(member)
-                                .append("\r\n");
-                    }
-
-                    outputStream.write(
-                            response.toString().getBytes(StandardCharsets.UTF_8)
+                            : sortedSet.range(
+                            Integer.parseInt(args.get(2)),
+                            Integer.parseInt(args.get(3))
                     );
 
+                    writeArrayBulk(outputStream, result);
                     break;
                 }
+
                 case "ZCARD": {
-                    String key = args.get(1);
+                    requireArgs(args, 2);
 
                     SortedSetEntries sortedSet =
-                            DataSignatures.sortedSets.get(key);
+                            DataSignatures.sortedSets.get(args.get(1));
 
-                    int size = sortedSet == null ? 0 : sortedSet.size();
-
-                    outputStream.write(
-                            (":" + size + "\r\n")
-                                    .getBytes(StandardCharsets.UTF_8)
+                    writeInteger(
+                            outputStream,
+                            sortedSet == null ? 0 : sortedSet.size()
                     );
 
                     break;
                 }
+
                 case "ZSCORE": {
-                    String key = args.get(1);
-                    String member = args.get(2);
+                    requireArgs(args, 3);
 
                     SortedSetEntries sortedSet =
-                            DataSignatures.sortedSets.get(key);
+                            DataSignatures.sortedSets.get(args.get(1));
 
                     Double score = sortedSet == null
                             ? null
-                            : sortedSet.getScore(member);
+                            : sortedSet.getScore(args.get(2));
 
-                    if (score == null) {
-                        outputStream.write(
-                                "$-1\r\n".getBytes(StandardCharsets.UTF_8)
-                        );
-                    } else {
-                        String value = String.valueOf(score);
-
-                        outputStream.write(
-                                ("$" + value.getBytes(StandardCharsets.UTF_8).length
-                                        + "\r\n" + value + "\r\n")
-                                        .getBytes(StandardCharsets.UTF_8)
-                        );
-                    }
+                    writeBulk(
+                            outputStream,
+                            score == null ? null : String.valueOf(score)
+                    );
 
                     break;
                 }
+
                 case "ZREM": {
+                    requireArgs(args, 3);
+
                     String key = args.get(1);
 
                     SortedSetEntries sortedSet =
@@ -991,684 +726,1352 @@ public class CommandHandler {
                     int removed = 0;
 
                     if (sortedSet != null) {
-                        for (int i = 2; i < args.size(); i++) {
-                            if (sortedSet.remove(args.get(i))) {
-                                removed++;
+                        synchronized (DataSignatures.keyVersions) {
+                            for (int i = 2; i < args.size(); i++) {
+                                if (sortedSet.remove(args.get(i)))
+                                    removed++;
                             }
+
+                            if (removed > 0)
+                                DataSignatures.markModified(key);
                         }
                     }
 
-                    outputStream.write(
-                            (":" + removed + "\r\n")
-                                    .getBytes(StandardCharsets.UTF_8)
-                    );
+                    if (removed > 0)
+                        persistAndPropagate(args);
 
+                    writeInteger(outputStream, removed);
                     break;
                 }
 
+                // -----------------------------------------
+                // BIT COMMANDS
+                // -----------------------------------------
+
                 case "SETBIT": {
-                    String key = args.get(1);
-                    long offset = Long.parseLong(args.get(2));
-                    int value = Integer.parseInt(args.get(3));
-
-                    if (offset < 0 || value < 0 || value > 1) {
-                        outputStream.write("-ERR invalid bit offset or value\r\n".getBytes());
-                        break;
-                    }
-
-                    if (offset >= (512L * 1024 * 1024 * 8)) {
-                        outputStream.write("-ERR bit offset is not an integer or out of range\r\n".getBytes());
-                        break;
-                    }
-
-                    String current = DataSignatures.cache.getOrDefault(key, "");
-
-                    byte[] data = current.getBytes(StandardCharsets.ISO_8859_1);
-
-                    int byteIndex = (int) (offset / 8);
-                    int bitIndex = 7 - (int) (offset % 8);
-
-                    if (data.length <= byteIndex) {
-                        data = Arrays.copyOf(data, byteIndex + 1);
-                    }
-
-                    int mask = 1 << bitIndex;
-
-                    int oldBit = (data[byteIndex] & mask) == 0 ? 0 : 1;
-
-                    if (value == 1) {
-                        data[byteIndex] = (byte) (data[byteIndex] | mask);
-                    } else {
-                        data[byteIndex] = (byte) (data[byteIndex] & ~mask);
-                    }
-
-                    DataSignatures.cache.put(
-                            key,
-                            new String(data, StandardCharsets.ISO_8859_1)
-                    );
-
-                    outputStream.write((":" + oldBit + "\r\n").getBytes());
-
+                    handleSetBit(args, outputStream);
                     break;
                 }
 
                 case "GETBIT": {
-                    String key = args.get(1);
-                    long offset = Long.parseLong(args.get(2));
-
-                    if (offset < 0) {
-                        outputStream.write("-ERR bit offset is not an integer or out of range\r\n".getBytes());
-                        break;
-                    }
-
-                    String current = DataSignatures.cache.get(key);
-
-                    if (current == null || offset >= (long) current.length() * 8) {
-                        outputStream.write(":0\r\n".getBytes());
-                        break;
-                    }
-
-                    byte[] data = current.getBytes(StandardCharsets.ISO_8859_1);
-
-                    int byteIndex = (int) (offset / 8);
-                    int bitIndex = 7 - (int) (offset % 8);
-
-                    int mask = 1 << bitIndex;
-
-                    int bit = (data[byteIndex] & mask) == 0 ? 0 : 1;
-
-                    outputStream.write((":" + bit + "\r\n").getBytes());
-
+                    handleGetBit(args, outputStream);
                     break;
                 }
 
                 case "STRLEN": {
-                    String key = args.get(1);
+                    requireArgs(args, 2);
 
-                    String value = DataSignatures.cache.get(key);
+                    String value = DataSignatures.cache.get(args.get(1));
 
-                    if (value == null) {
-                        outputStream.write(":0\r\n".getBytes());
-                        break;
-                    }
-
-                    int length = value.getBytes(StandardCharsets.ISO_8859_1).length;
-
-                    outputStream.write((":" + length + "\r\n").getBytes());
+                    writeInteger(
+                            outputStream,
+                            value == null ? 0 :
+                                    value.getBytes(StandardCharsets.ISO_8859_1).length
+                    );
 
                     break;
                 }
+
                 case "BITCOUNT": {
-                    String key = args.get(1);
-
-                    String value = DataSignatures.cache.get(key);
-
-                    if (value == null) {
-                        outputStream.write(":0\r\n".getBytes());
-                        break;
-                    }
-
-                    byte[] data = value.getBytes(StandardCharsets.ISO_8859_1);
-
-                    int start = 0;
-                    int end = data.length - 1;
-
-                    if (args.size() >= 4) {
-                        start = Integer.parseInt(args.get(2));
-                        end = Integer.parseInt(args.get(3));
-
-                        // Support negative indexes
-                        if (start < 0) {
-                            start = data.length + start;
-                        }
-
-                        if (end < 0) {
-                            end = data.length + end;
-                        }
-
-                        start = Math.max(start, 0);
-                        end = Math.min(end, data.length - 1);
-                    }
-
-                    long count = 0;
-
-                    for (int i = start; i <= end; i++) {
-                        count += Integer.bitCount(data[i] & 0xFF);
-                    }
-
-                    outputStream.write((":" + count + "\r\n").getBytes());
-
+                    handleBitCount(args, outputStream);
                     break;
                 }
 
                 case "BITOP": {
-                    String operation = args.get(1).toUpperCase();
-                    String destKey = args.get(2);
-
-                    List<byte[]> sources = new ArrayList<>();
-
-                    for (int i = 3; i < args.size(); i++) {
-                        String value = DataSignatures.cache.get(args.get(i));
-
-                        sources.add(
-                                value == null
-                                        ? new byte[0]
-                                        : value.getBytes(StandardCharsets.ISO_8859_1)
-                        );
-                    }
-
-                    int maxLength = 0;
-
-                    for (byte[] source : sources) {
-                        maxLength = Math.max(maxLength, source.length);
-                    }
-
-                    byte[] result = new byte[maxLength];
-
-                    for (int i = 0; i < maxLength; i++) {
-
-                        int value = operation.equals("AND") ? 255 : 0;
-
-                        for (byte[] source : sources) {
-                            int current = i < source.length
-                                    ? source[i] & 0xFF
-                                    : 0;
-
-                            if (operation.equals("AND")) {
-                                value &= current;
-                            } else {
-                                value |= current;
-                            }
-                        }
-
-                        result[i] = (byte) value;
-                    }
-
-                    DataSignatures.cache.put(
-                            destKey,
-                            new String(result, StandardCharsets.ISO_8859_1)
-                    );
-
-                    outputStream.write((":" + result.length + "\r\n").getBytes());
-
+                    handleBitOp(args, outputStream);
                     break;
                 }
+
+                // -----------------------------------------
+                // GEO COMMANDS
+                // -----------------------------------------
+
                 case "GEOADD": {
-                    String key = args.get(1);
-
-
-
-                    int added = 0;
-                    boolean invalid = false;
-
-                    // First pass: validate all coordinates before modifying the sorted set.
-                    for (int i = 2; i < args.size(); i += 3) {
-                        double longitude = Double.parseDouble(args.get(i));
-                        double latitude = Double.parseDouble(args.get(i + 1));
-
-                        if (!Double.isFinite(longitude) || !Double.isFinite(latitude)
-                                || longitude < -180 || longitude > 180
-                                || latitude < -85.05112878 || latitude > 85.05112878) {
-
-                            outputStream.write(
-                                    "-ERR invalid longitude,latitude pair\r\n".getBytes()
-                            );
-
-                            invalid = true;
-                            break;
-                        }
-                    }
-
-                    if (invalid) {
-                        break;
-                    }
-                    SortedSetEntries sortedSet =
-                            DataSignatures.sortedSets.computeIfAbsent(
-                                    key, k -> new SortedSetEntries()
-                            );
-
-                    // Second pass: calculate geohash and add members.
-                    for (int i = 2; i < args.size(); i += 3) {
-                        double longitude = Double.parseDouble(args.get(i));
-                        double latitude = Double.parseDouble(args.get(i + 1));
-                        String member = args.get(i + 2);
-
-                        double minLon = -180.0;
-                        double maxLon = 180.0;
-                        double minLat = -85.05112878;
-                        double maxLat = 85.05112878;
-
-                        long hash = 0;
-
-                        for (int j = 0; j < 26; j++) {
-                            double midLon = (minLon + maxLon) / 2;
-
-                            hash <<= 1;
-
-                            if (longitude >= midLon) {
-                                hash |= 1;
-                                minLon = midLon;
-                            } else {
-                                maxLon = midLon;
-                            }
-
-                            double midLat = (minLat + maxLat) / 2;
-
-                            hash <<= 1;
-
-                            if (latitude >= midLat) {
-                                hash |= 1;
-                                minLat = midLat;
-                            } else {
-                                maxLat = midLat;
-                            }
-                        }
-
-                        added += sortedSet.addGeo(
-                                (double) hash,
-                                member,
-                                longitude,
-                                latitude
-                        );
-                    }
-
-                    outputStream.write(
-                            (":" + added + "\r\n").getBytes()
-                    );
-
+                    handleGeoAdd(args, outputStream);
                     break;
                 }
 
                 case "GEOPOS": {
-                    String key = args.get(1);
-
-                    SortedSetEntries sortedSet = DataSignatures.sortedSets.get(key);
-
-                    StringBuilder response = new StringBuilder("*" + (args.size() - 2) + "\r\n");
-
-                    for (int i = 2; i < args.size(); i++) {
-                        String member = args.get(i);
-
-                        if (sortedSet == null) {
-                            response.append("*-1\r\n");
-                            continue;
-                        }
-
-                        SetEntry entry = sortedSet.getEntry(member);
-
-                        if (entry == null) {
-                            response.append("*-1\r\n");
-                            continue;
-                        }
-
-                        long hash = (long) entry.score();
-
-                        double minLon = -180.0;
-                        double maxLon = 180.0;
-
-                        double minLat = -85.05112878;
-                        double maxLat = 85.05112878;
-
-                        for (int j = 0; j < 26; j++) {
-
-                            double midLon = (minLon + maxLon) / 2;
-
-                            if ((hash & (1L << (51 - 2 * j))) != 0) {
-                                minLon = midLon;
-                            } else {
-                                maxLon = midLon;
-                            }
-
-                            double midLat = (minLat + maxLat) / 2;
-
-                            if ((hash & (1L << (50 - 2 * j))) != 0) {
-                                minLat = midLat;
-                            } else {
-                                maxLat = midLat;
-                            }
-                        }
-
-                        double longitude = (minLon + maxLon) / 2;
-                        double latitude = (minLat + maxLat) / 2;
-
-                        String lon = String.valueOf(longitude);
-                        String lat = String.valueOf(latitude);
-
-                        response.append("*2\r\n");
-
-                        response.append("$")
-                                .append(lon.length())
-                                .append("\r\n")
-                                .append(lon)
-                                .append("\r\n");
-
-                        response.append("$")
-                                .append(lat.length())
-                                .append("\r\n")
-                                .append(lat)
-                                .append("\r\n");
-                    }
-
-                    outputStream.write(response.toString().getBytes());
+                    handleGeoPos(args, outputStream);
                     break;
                 }
 
                 case "GEODIST": {
-                    String key = args.get(1);
-                    String member1 = args.get(2);
-                    String member2 = args.get(3);
-
-                    SortedSetEntries sortedSet = DataSignatures.sortedSets.get(key);
-
-                    if (sortedSet == null) {
-                        outputStream.write("$-1\r\n".getBytes());
-                        break;
-                    }
-
-                    SetEntry entry1 = sortedSet.getEntry(member1);
-                    SetEntry entry2 = sortedSet.getEntry(member2);
-
-                    if (entry1 == null || entry2 == null) {
-                        outputStream.write("$-1\r\n".getBytes());
-                        break;
-                    }
-
-                    // Decode first member's geohash.
-                    double minLon1 = -180.0, maxLon1 = 180.0;
-                    double minLat1 = -85.05112878, maxLat1 = 85.05112878;
-
-                    long hash1 = (long) entry1.score();
-
-                    for (int j = 0; j < 26; j++) {
-                        double midLon = (minLon1 + maxLon1) / 2;
-
-                        if ((hash1 & (1L << (51 - 2 * j))) != 0)
-                            minLon1 = midLon;
-                        else
-                            maxLon1 = midLon;
-
-                        double midLat = (minLat1 + maxLat1) / 2;
-
-                        if ((hash1 & (1L << (50 - 2 * j))) != 0)
-                            minLat1 = midLat;
-                        else
-                            maxLat1 = midLat;
-                    }
-
-                    double lon1 = Math.toRadians((minLon1 + maxLon1) / 2);
-                    double lat1 = Math.toRadians((minLat1 + maxLat1) / 2);
-
-                    // Decode second member's geohash.
-                    double minLon2 = -180.0, maxLon2 = 180.0;
-                    double minLat2 = -85.05112878, maxLat2 = 85.05112878;
-
-                    long hash2 = (long) entry2.score();
-
-                    for (int j = 0; j < 26; j++) {
-                        double midLon = (minLon2 + maxLon2) / 2;
-
-                        if ((hash2 & (1L << (51 - 2 * j))) != 0)
-                            minLon2 = midLon;
-                        else
-                            maxLon2 = midLon;
-
-                        double midLat = (minLat2 + maxLat2) / 2;
-
-                        if ((hash2 & (1L << (50 - 2 * j))) != 0)
-                            minLat2 = midLat;
-                        else
-                            maxLat2 = midLat;
-                    }
-
-                    double lon2 = Math.toRadians((minLon2 + maxLon2) / 2);
-                    double lat2 = Math.toRadians((minLat2 + maxLat2) / 2);
-
-                    // Haversine calculation.
-                    double dLat = lat2 - lat1;
-                    double dLon = lon2 - lon1;
-
-                    double a = Math.pow(Math.sin(dLat / 2), 2)
-                            + Math.cos(lat1) * Math.cos(lat2)
-                            * Math.pow(Math.sin(dLon / 2), 2);
-
-                    double c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-
-                    double distance = 6372797.560856 * c;
-
-                    String result = BigDecimal.valueOf(distance).toPlainString();
-
-                    outputStream.write(
-                            ("$" + result.length() + "\r\n" + result + "\r\n").getBytes()
-                    );
-
+                    handleGeoDist(args, outputStream);
                     break;
                 }
 
                 case "GEOSEARCH": {
-                    String key = args.get(1);
-
-                    double longitude = Double.parseDouble(args.get(3));
-                    double latitude = Double.parseDouble(args.get(4));
-
-                    double radius = Double.parseDouble(args.get(6));
-                    String unit = args.get(7).toLowerCase();
-
-                    // Convert radius into meters.
-                    switch (unit) {
-                        case "km":
-                            radius *= 1000;
-                            break;
-                        case "mi":
-                            radius *= 1609.344;
-                            break;
-                        case "ft":
-                            radius *= 0.3048;
-                            break;
-                    }
-
-                    SortedSetEntries sortedSet = DataSignatures.sortedSets.get(key);
-
-                    if (sortedSet == null) {
-                        outputStream.write("*0\r\n".getBytes());
-                        break;
-                    }
-
-                    List<String> members = new ArrayList<>();
-
-                    double lat1 = Math.toRadians(latitude);
-                    double lon1 = Math.toRadians(longitude);
-
-                    for (SetEntry entry : sortedSet.SearchbyScore) {
-
-                        if (entry.longitude() == null || entry.latitude() == null) {
-                            continue;
-                        }
-
-                        double lat2 = Math.toRadians(entry.latitude());
-                        double lon2 = Math.toRadians(entry.longitude());
-
-                        double dLat = lat2 - lat1;
-                        double dLon = lon2 - lon1;
-
-                        double a = Math.pow(Math.sin(dLat / 2), 2)
-                                + Math.cos(lat1) * Math.cos(lat2)
-                                * Math.pow(Math.sin(dLon / 2), 2);
-
-                        double c = 2 * Math.atan2(
-                                Math.sqrt(a),
-                                Math.sqrt(1 - a)
-                        );
-
-                        double distance = 6372797.560856 * c;
-
-                        if (distance <= radius) {
-                            members.add(entry.member());
-                        }
-                    }
-
-                    StringBuilder response =
-                            new StringBuilder("*" + members.size() + "\r\n");
-
-                    for (String member : members) {
-                        response.append("$")
-                                .append(member.getBytes().length)
-                                .append("\r\n")
-                                .append(member)
-                                .append("\r\n");
-                    }
-
-                    outputStream.write(response.toString().getBytes());
-
+                    handleGeoSearch(args, outputStream);
                     break;
                 }
+
+                // -----------------------------------------
+                // ACL
+                // -----------------------------------------
+
                 case "ACL": {
-
-                    String subcommand = args.get(1).toUpperCase();
-
-                    switch (subcommand) {
-
-                        case "WHOAMI": {
-                            if (connection == null || !connection.isAuthenticated()) {
-                                outputStream.write(
-                                        "-NOAUTH Authentication required.\r\n"
-                                                .getBytes(StandardCharsets.UTF_8)
-                                );
-                                break;
-                            }
-
-                            String username = connection.getAuthenticatedUser();
-
-                            outputStream.write(
-                                    ("$" + username.length() + "\r\n" +
-                                            username + "\r\n").getBytes(StandardCharsets.UTF_8)
-                            );
-
-                            break;
-                        }
-                        case "SETUSER": {
-                            String username = args.get(2);
-
-                            ACLUser user = DataSignatures.users.computeIfAbsent(
-                                    username, k -> new ACLUser()
-                            );
-
-                            for (int i = 3; i < args.size(); i++) {
-                                String rule = args.get(i);
-
-                                if (rule.startsWith(">")) {
-                                    String password = rule.substring(1);
-                                    MessageDigest digest = MessageDigest.getInstance("SHA-256");
-                                        byte[] hash = digest.digest(password.getBytes(StandardCharsets.UTF_8));
-                                        StringBuilder hex = new StringBuilder();
-                                        for (byte b : hash) {
-                                            hex.append(String.format("%02x", b & 0xff));
-                                        }
-                                        user.passwords.add(hex.toString());
-                                    user.nopass = false;
-                                }
-                                else if (rule.equals("nopass")) {
-                                    user.nopass = true;
-                                    user.passwords.clear();
-                                }
-                            }
-
-                            outputStream.write("+OK\r\n".getBytes(StandardCharsets.UTF_8));
-                            break;
-                        }
-                        case "GETUSER": {
-                            String username = args.get(2);
-                            ACLUser user = DataSignatures.users.get(username);
-
-                            if (user == null) {
-                                outputStream.write("$-1\r\n".getBytes(StandardCharsets.UTF_8));
-                                break;
-                            }
-
-                            StringBuilder response = new StringBuilder();
-
-                            // Outer array: flags, flags array, passwords, passwords array
-                            response.append("*4\r\n");
-
-                            // flags
-                            response.append("$5\r\nflags\r\n");
-
-                            response.append("*")
-                                    .append(user.nopass ? 1 : 0)
-                                    .append("\r\n");
-
-                            if (user.nopass) {
-                                response.append("$6\r\nnopass\r\n");
-                            }
-
-                            // passwords
-                            response.append("$9\r\npasswords\r\n");
-
-                            response.append("*")
-                                    .append(user.passwords.size())
-                                    .append("\r\n");
-
-                            for (String password : user.passwords) {
-                                response.append("$")
-                                        .append(password.length())
-                                        .append("\r\n")
-                                        .append(password)
-                                        .append("\r\n");
-                            }
-
-                            outputStream.write(
-                                    response.toString().getBytes(StandardCharsets.UTF_8)
-                            );
-
-                            break;
-                        }
-                    }
-
+                    handleAcl(args, outputStream, connection);
                     break;
                 }
 
                 case "AUTH": {
-                    String username = args.get(1);
-                    String password = args.get(2);
-
-                    ACLUser user = DataSignatures.users.get(username);
-
-                    if (user == null ) {
-                        outputStream.write(
-                                "-WRONGPASS invalid username-password pair\r\n"
-                                        .getBytes(StandardCharsets.UTF_8)
-                        );
-                        break;
-                    }
-
-                    MessageDigest digest = MessageDigest.getInstance("SHA-256");
-                    byte[] hash = digest.digest(password.getBytes(StandardCharsets.UTF_8));
-
-                    StringBuilder hex = new StringBuilder();
-
-                    for (byte b : hash) {
-                        hex.append(String.format("%02x", b & 0xff));
-                    }
-
-                    String hashedPassword =  hex.toString();
-
-                    if (user.passwords.contains(hashedPassword)) {
-                        connection.setAuthenticatedUser(username);
-
-                        outputStream.write(
-                                "+OK\r\n".getBytes(StandardCharsets.UTF_8)
-                        );
-                    } else {
-                        outputStream.write(
-                                "-WRONGPASS invalid username-password pair\r\n"
-                                        .getBytes(StandardCharsets.UTF_8)
-                        );
-                    }
-
+                    handleAuth(args, outputStream, connection);
                     break;
+                }
+
+                default: {
+                    writeError(
+                            outputStream,
+                            "unknown command '" + command.toLowerCase(Locale.ROOT) + "'"
+                    );
+                    break;
+                }
+            }
+
+        } catch (IllegalArgumentException | IndexOutOfBoundsException |
+                 ArithmeticException e) {
+
+            writeError(
+                    outputStream,
+                    e.getMessage() == null
+                            ? "Invalid command arguments"
+                            : e.getMessage()
+            );
+        }
+
+        outputStream.flush();
+    }
+
+    // =========================================================
+    // COMMON HELPERS
+    // =========================================================
+
+    private static void requireArgs(List<String> args, int minimum) {
+        if (args.size() < minimum)
+            throw new IllegalArgumentException("Wrong number of arguments");
+    }
+
+    private static void persistAndPropagate(List<String> args) throws IOException {
+        AOFWriter.append(args);
+
+        if (!ServerConfig.isReplica && !PersistenceConfig.isReplaying())
+            ReplicationManager.propagateCommand(args);
+    }
+
+    private static void writeSimple(OutputStream out, String value) throws IOException {
+        out.write(("+" + value + "\r\n").getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void writeError(OutputStream out, String value) throws IOException {
+        String safe = value.replace("\r", " ").replace("\n", " ");
+
+        out.write(
+                ("-ERR " + safe + "\r\n").getBytes(StandardCharsets.UTF_8)
+        );
+    }
+
+    private static void writeInteger(OutputStream out, long value) throws IOException {
+        out.write((":" + value + "\r\n").getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void writeNullBulk(OutputStream out) throws IOException {
+        out.write("$-1\r\n".getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void writeBulk(OutputStream out, String value) throws IOException {
+        if (value == null) {
+            writeNullBulk(out);
+            return;
+        }
+
+        byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+
+        out.write(
+                ("$" + bytes.length + "\r\n").getBytes(StandardCharsets.UTF_8)
+        );
+
+        out.write(bytes);
+        out.write("\r\n".getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void appendBulk(StringBuilder builder, String value) {
+        byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+
+        builder.append("$").append(bytes.length).append("\r\n")
+                .append(value).append("\r\n");
+    }
+
+    private static void writeArrayBulk(OutputStream out, List<String> values)
+            throws IOException {
+
+        StringBuilder response = new StringBuilder("*")
+                .append(values.size()).append("\r\n");
+
+        for (String value : values)
+            appendBulk(response, value);
+
+        out.write(response.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static byte[] encodeArray(List<String> values) {
+        StringBuilder response = new StringBuilder("*")
+                .append(values.size()).append("\r\n");
+
+        for (String value : values)
+            appendBulk(response, value);
+
+        return response.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static void writePubSubResponse(
+            OutputStream out, String action, String channel, int count
+    ) throws IOException {
+
+        StringBuilder response = new StringBuilder("*3\r\n");
+
+        appendBulk(response, action);
+
+        if (channel == null)
+            response.append("$-1\r\n");
+        else
+            appendBulk(response, channel);
+
+        response.append(":").append(count).append("\r\n");
+
+        out.write(response.toString().getBytes(StandardCharsets.UTF_8));
+        out.flush();
+    }
+
+    // =========================================================
+    // SET
+    // =========================================================
+
+    private static void handleSet(List<String> args, OutputStream out)
+            throws IOException {
+
+        if (args.size() != 3 && args.size() != 5)
+            throw new IllegalArgumentException("Wrong number of arguments for SET");
+
+        String key = args.get(1);
+        String value = args.get(2);
+        long ttlMillis = -1;
+
+        if (args.size() == 5) {
+            long ttl = Long.parseLong(args.get(4));
+
+            if (ttl <= 0)
+                throw new IllegalArgumentException("Invalid expire time in SET");
+
+            if (args.get(3).equalsIgnoreCase("EX"))
+                ttlMillis = Math.multiplyExact(ttl, 1000);
+            else if (args.get(3).equalsIgnoreCase("PX"))
+                ttlMillis = ttl;
+            else
+                throw new IllegalArgumentException("Invalid SET expiration option");
+        }
+
+        long version;
+
+        synchronized (DataSignatures.keyVersions) {
+            DataSignatures.cache.put(key, value);
+            DataSignatures.markModified(key);
+            version = DataSignatures.keyVersions.get(key);
+        }
+
+        if (ttlMillis >= 0) {
+            long expectedVersion = version;
+
+            scheduler.schedule(() -> {
+                synchronized (DataSignatures.keyVersions) {
+                    if (Objects.equals(
+                            DataSignatures.keyVersions.get(key), expectedVersion)
+                            && DataSignatures.cache.remove(key, value)) {
+
+                        DataSignatures.markModified(key);
+                    }
+                }
+            }, ttlMillis, TimeUnit.MILLISECONDS);
+        }
+
+        persistAndPropagate(args);
+        writeSimple(out, "OK");
+    }
+
+    // =========================================================
+    // REPLICATION
+    // =========================================================
+
+    private static void sendFullResync(OutputStream out) throws IOException {
+        long offset = ReplicationManager.getMasterOffset();
+
+        byte[] emptyRDB = Base64.getDecoder().decode(
+                "UkVESVMwMDEx+glyZWRpcy12ZXIFNy4yLjD6CnJlZGlzLWJpdHPAQPoFY3RpbWXCbQi8ZfoIdXNlZC1tZW3CsMQQAPoIYW9mLWJhc2XAAP/wbjv+wP9aog=="
+        );
+
+        out.write(("+FULLRESYNC " + REPLICATION_ID + " " + offset + "\r\n")
+                .getBytes(StandardCharsets.UTF_8));
+
+        out.write(("$" + emptyRDB.length + "\r\n")
+                .getBytes(StandardCharsets.UTF_8));
+
+        out.write(emptyRDB);
+        out.write("\r\n".getBytes(StandardCharsets.UTF_8));
+        out.flush();
+
+        ReplicationManager.addReplica(out);
+    }
+
+    // =========================================================
+    // LPOP
+    // =========================================================
+
+    private static void handleLPop(List<String> args, OutputStream out)
+            throws IOException {
+
+        requireArgs(args, 2);
+
+        if (args.size() > 3)
+            throw new IllegalArgumentException("Wrong number of arguments for LPOP");
+
+        String key = args.get(1);
+        List<String> list = DataSignatures.listKeys.get(key);
+
+        if (args.size() == 3) {
+            int count = Integer.parseInt(args.get(2));
+
+            if (count < 0)
+                throw new IllegalArgumentException("Count cannot be negative");
+
+            if (list == null || count == 0) {
+                writeArrayBulk(out, List.of());
+                return;
+            }
+
+            List<String> removed = new ArrayList<>();
+
+            synchronized (DataSignatures.keyVersions) {
+                synchronized (list) {
+                    for (int i = 0; i < count && !list.isEmpty(); i++)
+                        removed.add(list.remove(0));
+
+                    if (!removed.isEmpty())
+                        DataSignatures.markModified(key);
+                }
+            }
+
+            if (!removed.isEmpty())
+                persistAndPropagate(args);
+
+            writeArrayBulk(out, removed);
+            return;
+        }
+
+        if (list == null) {
+            writeNullBulk(out);
+            return;
+        }
+
+        String element = null;
+
+        synchronized (DataSignatures.keyVersions) {
+            synchronized (list) {
+                if (!list.isEmpty()) {
+                    element = list.remove(0);
+                    DataSignatures.markModified(key);
                 }
             }
         }
 
-        outputStream.flush();
+        if (element == null) {
+            writeNullBulk(out);
+            return;
+        }
+
+        persistAndPropagate(args);
+        writeBulk(out, element);
+    }
+
+    // =========================================================
+    // BLPOP
+    // =========================================================
+
+    private static void handleBLPop(List<String> args, OutputStream out)
+            throws IOException, InterruptedException {
+
+        if (args.size() != 3)
+            throw new IllegalArgumentException("Wrong number of arguments for BLPOP");
+
+        String key = args.get(1);
+        double timeout = Double.parseDouble(args.get(2));
+
+        if (!Double.isFinite(timeout) || timeout < 0)
+            throw new IllegalArgumentException("Invalid timeout");
+
+        if (timeout > Long.MAX_VALUE / 1_000_000_000.0)
+            throw new IllegalArgumentException("Timeout too large");
+
+        long timeoutNanos = (long) (timeout * 1_000_000_000.0);
+        long startTime = System.nanoTime();
+
+        List<String> list =
+                DataSignatures.listKeys.computeIfAbsent(key, k -> new ArrayList<>());
+
+        String element = null;
+
+        synchronized (list) {
+            while (list.isEmpty()) {
+                if (timeout == 0) {
+                    list.wait();
+                } else {
+                    long remaining = timeoutNanos - (System.nanoTime() - startTime);
+
+                    if (remaining <= 0)
+                        break;
+
+                    list.wait(
+                            remaining / 1_000_000,
+                            (int) (remaining % 1_000_000)
+                    );
+                }
+            }
+        }
+
+        synchronized (DataSignatures.keyVersions) {
+            synchronized (list) {
+                if (!list.isEmpty()) {
+                    element = list.remove(0);
+                    DataSignatures.markModified(key);
+                }
+            }
+        }
+
+        if (element == null) {
+            out.write("*-1\r\n".getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+
+        persistAndPropagate(List.of("LPOP", key));
+
+        StringBuilder response = new StringBuilder("*2\r\n");
+        appendBulk(response, key);
+        appendBulk(response, element);
+
+        out.write(response.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    // =========================================================
+    // XADD
+    // =========================================================
+
+    private static void handleXAdd(List<String> args, OutputStream out)
+            throws IOException {
+
+        if (args.size() < 5 || (args.size() - 3) % 2 != 0)
+            throw new IllegalArgumentException("Wrong number of arguments for XADD");
+
+        String key = args.get(1);
+        String id = args.get(2);
+
+        Map<String, String> fields = new LinkedHashMap<>();
+
+        for (int i = 3; i < args.size(); i += 2)
+            fields.put(args.get(i), args.get(i + 1));
+
+        List<StreamEntry> stream =
+                DataSignatures.streams.computeIfAbsent(key, k -> new ArrayList<>());
+
+        synchronized (DataSignatures.keyVersions) {
+            synchronized (stream) {
+
+                String lastId = stream.isEmpty()
+                        ? null
+                        : stream.get(stream.size() - 1).id();
+
+                StreamId last = lastId == null
+                        ? new StreamId(-1, -1)
+                        : parseStreamId(lastId, false);
+
+                if (id.equals("*") || id.endsWith("-*")) {
+                    long timestamp = id.equals("*")
+                            ? System.currentTimeMillis()
+                            : Long.parseLong(id.substring(0, id.length() - 2));
+
+                    if (timestamp < 0 || timestamp < last.milliseconds())
+                        throw new IllegalArgumentException(
+                                "The ID specified in XADD is equal or smaller than the target stream top item"
+                        );
+
+                    long sequence = timestamp == 0 ? 1 : 0;
+
+                    if (timestamp == last.milliseconds())
+                        sequence = last.sequence() + 1;
+
+                    id = timestamp + "-" + sequence;
+                }
+
+                StreamId parsed = parseStreamId(id, false);
+
+                if (parsed.milliseconds() == 0 && parsed.sequence() == 0)
+                    throw new IllegalArgumentException(
+                            "The ID specified in XADD must be greater than 0-0"
+                    );
+
+                if (lastId != null && compareStreamIds(id, lastId) <= 0)
+                    throw new IllegalArgumentException(
+                            "The ID specified in XADD is equal or smaller than the target stream top item"
+                    );
+
+                stream.add(new StreamEntry(id, fields));
+
+                DataSignatures.markModified(key);
+                stream.notifyAll();
+            }
+        }
+
+        List<String> persistedArgs = new ArrayList<>(args);
+        persistedArgs.set(2, id);
+
+        persistAndPropagate(persistedArgs);
+        writeBulk(out, id);
+    }
+
+    // =========================================================
+    // STREAM ID
+    // =========================================================
+
+    private record StreamId(long milliseconds, long sequence) {}
+
+    private static StreamId parseStreamId(String id, boolean upperBound) {
+        if (id.equals("-"))
+            return new StreamId(Long.MIN_VALUE, Long.MIN_VALUE);
+
+        if (id.equals("+"))
+            return new StreamId(Long.MAX_VALUE, Long.MAX_VALUE);
+
+        String[] parts = id.split("-", -1);
+
+        if (parts.length == 1) {
+            long milliseconds = Long.parseLong(parts[0]);
+
+            return new StreamId(
+                    milliseconds,
+                    upperBound ? Long.MAX_VALUE : 0
+            );
+        }
+
+        if (parts.length != 2)
+            throw new IllegalArgumentException("Invalid stream ID");
+
+        long milliseconds = Long.parseLong(parts[0]);
+        long sequence = Long.parseLong(parts[1]);
+
+        if (milliseconds < 0 || sequence < 0)
+            throw new IllegalArgumentException("Invalid stream ID");
+
+        return new StreamId(milliseconds, sequence);
+    }
+
+    private static int compareStreamIds(String a, String b) {
+        StreamId x = parseStreamId(a, false);
+        StreamId y = parseStreamId(b, false);
+
+        int result = Long.compare(x.milliseconds(), y.milliseconds());
+
+        return result != 0
+                ? result
+                : Long.compare(x.sequence(), y.sequence());
+    }
+
+    // =========================================================
+    // XRANGE
+    // =========================================================
+
+    private static void handleXRange(List<String> args, OutputStream out)
+            throws IOException {
+
+        requireArgs(args, 4);
+
+        String key = args.get(1);
+        String start = args.get(2);
+        String end = args.get(3);
+
+        List<StreamEntry> stream = DataSignatures.streams.get(key);
+        List<StreamEntry> matches = new ArrayList<>();
+
+        if (stream != null) {
+            synchronized (stream) {
+                for (StreamEntry entry : stream) {
+                    boolean afterStart = start.equals("-") ||
+                            compareStreamIds(entry.id(), start) >= 0;
+
+                    boolean beforeEnd = end.equals("+") ||
+                            compareStreamIds(entry.id(), end) <= 0;
+
+                    if (afterStart && beforeEnd)
+                        matches.add(entry);
+                }
+            }
+        }
+
+        writeStreamEntries(out, matches);
+    }
+
+    // =========================================================
+    // XREAD
+    // =========================================================
+
+    private static void handleXRead(List<String> args, OutputStream out)
+            throws IOException, InterruptedException {
+
+        requireArgs(args, 2);
+
+        if (args.get(1).equalsIgnoreCase("BLOCK")) {
+            handleXReadBlock(args, out);
+            return;
+        }
+
+        if (!args.get(1).equalsIgnoreCase("STREAMS"))
+            throw new IllegalArgumentException("Invalid XREAD syntax");
+
+        if (args.size() < 4 || (args.size() - 2) % 2 != 0)
+            throw new IllegalArgumentException("Invalid XREAD syntax");
+
+        int count = (args.size() - 2) / 2;
+
+        List<String> keys = args.subList(2, 2 + count);
+        List<String> ids = args.subList(2 + count, args.size());
+
+        Map<String, List<StreamEntry>> found = new LinkedHashMap<>();
+
+        for (int i = 0; i < count; i++) {
+            String key = keys.get(i);
+            String startId = ids.get(i);
+
+            List<StreamEntry> stream = DataSignatures.streams.get(key);
+
+            if (stream == null)
+                continue;
+
+            synchronized (stream) {
+                if (startId.equals("$")) {
+                    startId = stream.isEmpty()
+                            ? "0-0"
+                            : stream.get(stream.size() - 1).id();
+                }
+
+                // Fix: use an effectively-final variable inside the lambda.
+                final String comparisonId = startId;
+
+                List<StreamEntry> matches = stream.stream()
+                        .filter(e -> compareStreamIds(e.id(), comparisonId) > 0)
+                        .toList();
+
+                if (!matches.isEmpty())
+                    found.put(key, matches);
+            }
+        }
+
+        writeStreamResults(out, found);
+    }
+
+    private static void handleXReadBlock(List<String> args, OutputStream out)
+            throws IOException, InterruptedException {
+
+        if (args.size() != 6 ||
+                !args.get(3).equalsIgnoreCase("STREAMS"))
+            throw new IllegalArgumentException("Invalid XREAD BLOCK syntax");
+
+        long timeout = Long.parseLong(args.get(2));
+
+        if (timeout < 0)
+            throw new IllegalArgumentException("Invalid XREAD timeout");
+
+        String key = args.get(4);
+        String startId = args.get(5);
+
+        List<StreamEntry> stream =
+                DataSignatures.streams.computeIfAbsent(key, k -> new ArrayList<>());
+
+        long startTime = System.nanoTime();
+
+        List<StreamEntry> result = new ArrayList<>();
+
+        synchronized (stream) {
+            if (startId.equals("$")) {
+                startId = stream.isEmpty()
+                        ? "0-0"
+                        : stream.get(stream.size() - 1).id();
+            }
+
+            // Fix: capture a final variable in the stream filter.
+            final String comparisonId = startId;
+
+            while (true) {
+                result = stream.stream()
+                        .filter(e -> compareStreamIds(e.id(), comparisonId) > 0)
+                        .toList();
+
+                if (!result.isEmpty())
+                    break;
+
+                if (timeout == 0) {
+                    stream.wait();
+                } else {
+                    long elapsed = (System.nanoTime() - startTime) / 1_000_000;
+                    long remaining = timeout - elapsed;
+
+                    if (remaining <= 0)
+                        break;
+
+                    stream.wait(remaining);
+                }
+            }
+        }
+
+        if (result.isEmpty()) {
+            out.write("*-1\r\n".getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+
+        Map<String, List<StreamEntry>> found = new LinkedHashMap<>();
+        found.put(key, result);
+
+        writeStreamResults(out, found);
+    }
+
+    private static void writeStreamEntries(
+            OutputStream out,
+            List<StreamEntry> entries
+    ) throws IOException {
+
+        StringBuilder response = new StringBuilder("*")
+                .append(entries.size()).append("\r\n");
+
+        for (StreamEntry entry : entries)
+            appendStreamEntry(response, entry);
+
+        out.write(response.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void writeStreamResults(
+            OutputStream out,
+            Map<String, List<StreamEntry>> streams
+    ) throws IOException {
+
+        StringBuilder response = new StringBuilder("*")
+                .append(streams.size()).append("\r\n");
+
+        streams.forEach((key, entries) -> {
+            response.append("*2\r\n");
+            appendBulk(response, key);
+
+            response.append("*").append(entries.size()).append("\r\n");
+
+            for (StreamEntry entry : entries)
+                appendStreamEntry(response, entry);
+        });
+
+        out.write(response.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void appendStreamEntry(
+            StringBuilder response,
+            StreamEntry entry
+    ) {
+        response.append("*2\r\n");
+        appendBulk(response, entry.id());
+
+        response.append("*").append(entry.fields().size() * 2).append("\r\n");
+
+        entry.fields().forEach((field, value) -> {
+            appendBulk(response, field);
+            appendBulk(response, value);
+        });
+    }
+
+    // =========================================================
+    // BIT COMMANDS
+    // =========================================================
+
+    private static void handleSetBit(List<String> args, OutputStream out)
+            throws IOException {
+
+        requireArgs(args, 4);
+
+        String key = args.get(1);
+        long offset = Long.parseLong(args.get(2));
+        int value = Integer.parseInt(args.get(3));
+
+        if (offset < 0 || value < 0 || value > 1)
+            throw new IllegalArgumentException("Invalid bit offset or value");
+
+        if (offset >= 512L * 1024 * 1024 * 8)
+            throw new IllegalArgumentException("Bit offset out of range");
+
+        int byteIndex = (int) (offset / 8);
+        int bitIndex = 7 - (int) (offset % 8);
+
+        int oldBit;
+
+        synchronized (DataSignatures.keyVersions) {
+            String current = DataSignatures.cache.getOrDefault(key, "");
+
+            byte[] data = current.getBytes(StandardCharsets.ISO_8859_1);
+
+            if (data.length <= byteIndex)
+                data = Arrays.copyOf(data, byteIndex + 1);
+
+            int mask = 1 << bitIndex;
+
+            oldBit = (data[byteIndex] & mask) == 0 ? 0 : 1;
+
+            if (value == 1)
+                data[byteIndex] = (byte) (data[byteIndex] | mask);
+            else
+                data[byteIndex] = (byte) (data[byteIndex] & ~mask);
+
+            DataSignatures.cache.put(
+                    key,
+                    new String(data, StandardCharsets.ISO_8859_1)
+            );
+
+            DataSignatures.markModified(key);
+        }
+
+        persistAndPropagate(args);
+        writeInteger(out, oldBit);
+    }
+
+    private static void handleGetBit(List<String> args, OutputStream out)
+            throws IOException {
+
+        requireArgs(args, 3);
+
+        String key = args.get(1);
+        long offset = Long.parseLong(args.get(2));
+
+        if (offset < 0)
+            throw new IllegalArgumentException("Invalid bit offset");
+
+        String current = DataSignatures.cache.get(key);
+
+        if (current == null || offset >= (long) current.length() * 8) {
+            writeInteger(out, 0);
+            return;
+        }
+
+        byte[] data = current.getBytes(StandardCharsets.ISO_8859_1);
+
+        int byteIndex = (int) (offset / 8);
+        int bitIndex = 7 - (int) (offset % 8);
+
+        int bit = (data[byteIndex] & (1 << bitIndex)) == 0 ? 0 : 1;
+
+        writeInteger(out, bit);
+    }
+
+    private static void handleBitCount(List<String> args, OutputStream out)
+            throws IOException {
+
+        if (args.size() != 2 && args.size() != 4)
+            throw new IllegalArgumentException("Invalid BITCOUNT arguments");
+
+        String value = DataSignatures.cache.get(args.get(1));
+
+        if (value == null) {
+            writeInteger(out, 0);
+            return;
+        }
+
+        byte[] data = value.getBytes(StandardCharsets.ISO_8859_1);
+
+        int start = 0;
+        int end = data.length - 1;
+
+        if (args.size() == 4) {
+            start = Integer.parseInt(args.get(2));
+            end = Integer.parseInt(args.get(3));
+
+            if (start < 0) start = data.length + start;
+            if (end < 0) end = data.length + end;
+
+            start = Math.max(start, 0);
+            end = Math.min(end, data.length - 1);
+        }
+
+        long count = 0;
+
+        for (int i = start; i <= end && i < data.length; i++) {
+            if (i >= 0)
+                count += Integer.bitCount(data[i] & 0xFF);
+        }
+
+        writeInteger(out, count);
+    }
+
+    private static void handleBitOp(List<String> args, OutputStream out)
+            throws IOException {
+
+        requireArgs(args, 4);
+
+        String operation = args.get(1).toUpperCase(Locale.ROOT);
+        String destination = args.get(2);
+
+        if (!operation.equals("AND") && !operation.equals("OR"))
+            throw new IllegalArgumentException("BITOP supports AND and OR");
+
+        List<byte[]> sources = new ArrayList<>();
+        int maxLength = 0;
+
+        for (int i = 3; i < args.size(); i++) {
+            String value = DataSignatures.cache.get(args.get(i));
+
+            byte[] bytes = value == null
+                    ? new byte[0]
+                    : value.getBytes(StandardCharsets.ISO_8859_1);
+
+            sources.add(bytes);
+            maxLength = Math.max(maxLength, bytes.length);
+        }
+
+        byte[] result = new byte[maxLength];
+
+        for (int i = 0; i < maxLength; i++) {
+            int value = operation.equals("AND") ? 255 : 0;
+
+            for (byte[] source : sources) {
+                int current = i < source.length
+                        ? source[i] & 0xFF
+                        : 0;
+
+                if (operation.equals("AND"))
+                    value &= current;
+                else
+                    value |= current;
+            }
+
+            result[i] = (byte) value;
+        }
+
+        synchronized (DataSignatures.keyVersions) {
+            DataSignatures.cache.put(
+                    destination,
+                    new String(result, StandardCharsets.ISO_8859_1)
+            );
+
+            DataSignatures.markModified(destination);
+        }
+
+        persistAndPropagate(args);
+        writeInteger(out, result.length);
+    }
+
+    // =========================================================
+    // GEO COMMANDS
+    // =========================================================
+
+    private static void handleGeoAdd(List<String> args, OutputStream out)
+            throws IOException {
+
+        if (args.size() < 5 || (args.size() - 2) % 3 != 0)
+            throw new IllegalArgumentException("Invalid GEOADD arguments");
+
+        String key = args.get(1);
+
+        // Validate every coordinate before modifying the sorted set.
+        for (int i = 2; i < args.size(); i += 3) {
+            double longitude = Double.parseDouble(args.get(i));
+            double latitude = Double.parseDouble(args.get(i + 1));
+
+            validateCoordinates(longitude, latitude);
+        }
+
+        SortedSetEntries sortedSet =
+                DataSignatures.sortedSets.computeIfAbsent(
+                        key, k -> new SortedSetEntries()
+                );
+
+        int added = 0;
+        boolean changed = false;
+
+        synchronized (DataSignatures.keyVersions) {
+            for (int i = 2; i < args.size(); i += 3) {
+                double longitude = Double.parseDouble(args.get(i));
+                double latitude = Double.parseDouble(args.get(i + 1));
+                String member = args.get(i + 2);
+
+                double score = geoHash(longitude, latitude);
+
+                SetEntry previous = sortedSet.getEntry(member);
+
+                if (previous == null ||
+                        Double.compare(previous.score(), score) != 0 ||
+                        !Objects.equals(previous.longitude(), longitude) ||
+                        !Objects.equals(previous.latitude(), latitude)) {
+                    changed = true;
+                }
+
+                added += sortedSet.addGeo(
+                        score, member, longitude, latitude
+                );
+            }
+
+            if (changed)
+                DataSignatures.markModified(key);
+        }
+
+        if (changed)
+            persistAndPropagate(args);
+
+        writeInteger(out, added);
+    }
+
+    private static void validateCoordinates(double longitude, double latitude) {
+        if (!Double.isFinite(longitude) || !Double.isFinite(latitude)
+                || longitude < -180 || longitude > 180
+                || latitude < -85.05112878 || latitude > 85.05112878)
+            throw new IllegalArgumentException("Invalid longitude,latitude pair");
+    }
+
+    private static double geoHash(double longitude, double latitude) {
+        double minLon = -180, maxLon = 180;
+        double minLat = -85.05112878, maxLat = 85.05112878;
+
+        long hash = 0;
+
+        for (int i = 0; i < 26; i++) {
+            double midLon = (minLon + maxLon) / 2;
+
+            hash <<= 1;
+
+            if (longitude >= midLon) {
+                hash |= 1;
+                minLon = midLon;
+            } else {
+                maxLon = midLon;
+            }
+
+            double midLat = (minLat + maxLat) / 2;
+
+            hash <<= 1;
+
+            if (latitude >= midLat) {
+                hash |= 1;
+                minLat = midLat;
+            } else {
+                maxLat = midLat;
+            }
+        }
+
+        return (double) hash;
+    }
+
+    private static void handleGeoPos(List<String> args, OutputStream out)
+            throws IOException {
+
+        requireArgs(args, 3);
+
+        SortedSetEntries sortedSet =
+                DataSignatures.sortedSets.get(args.get(1));
+
+        StringBuilder response = new StringBuilder("*")
+                .append(args.size() - 2).append("\r\n");
+
+        for (int i = 2; i < args.size(); i++) {
+            SetEntry entry = sortedSet == null
+                    ? null
+                    : sortedSet.getEntry(args.get(i));
+
+            if (entry == null ||
+                    entry.longitude() == null ||
+                    entry.latitude() == null) {
+                response.append("*-1\r\n");
+                continue;
+            }
+
+            response.append("*2\r\n");
+            appendBulk(response, String.valueOf(entry.longitude()));
+            appendBulk(response, String.valueOf(entry.latitude()));
+        }
+
+        out.write(response.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void handleGeoDist(List<String> args, OutputStream out)
+            throws IOException {
+
+        if (args.size() != 4 && args.size() != 5)
+            throw new IllegalArgumentException("Invalid GEODIST arguments");
+
+        SortedSetEntries sortedSet =
+                DataSignatures.sortedSets.get(args.get(1));
+
+        if (sortedSet == null) {
+            writeNullBulk(out);
+            return;
+        }
+
+        SetEntry first = sortedSet.getEntry(args.get(2));
+        SetEntry second = sortedSet.getEntry(args.get(3));
+
+        if (first == null || second == null ||
+                first.longitude() == null || second.longitude() == null ||
+                first.latitude() == null || second.latitude() == null) {
+            writeNullBulk(out);
+            return;
+        }
+
+        double distance = distance(
+                first.longitude(), first.latitude(),
+                second.longitude(), second.latitude()
+        );
+
+        String unit = args.size() == 5
+                ? args.get(4).toLowerCase(Locale.ROOT)
+                : "m";
+
+        distance = switch (unit) {
+            case "m" -> distance;
+            case "km" -> distance / 1000;
+            case "mi" -> distance / 1609.344;
+            case "ft" -> distance / 0.3048;
+            default -> throw new IllegalArgumentException("Invalid distance unit");
+        };
+
+        writeBulk(out, BigDecimal.valueOf(distance).toPlainString());
+    }
+
+    private static void handleGeoSearch(List<String> args, OutputStream out)
+            throws IOException {
+
+        if (args.size() != 8 ||
+                !args.get(2).equalsIgnoreCase("FROMLONLAT") ||
+                !args.get(5).equalsIgnoreCase("BYRADIUS"))
+            throw new IllegalArgumentException("Invalid GEOSEARCH syntax");
+
+        String key = args.get(1);
+
+        double longitude = Double.parseDouble(args.get(3));
+        double latitude = Double.parseDouble(args.get(4));
+        double radius = Double.parseDouble(args.get(6));
+
+        validateCoordinates(longitude, latitude);
+
+        if (!Double.isFinite(radius) || radius < 0)
+            throw new IllegalArgumentException("Invalid radius");
+
+        String unit = args.get(7).toLowerCase(Locale.ROOT);
+
+        radius = switch (unit) {
+            case "m" -> radius;
+            case "km" -> radius * 1000;
+            case "mi" -> radius * 1609.344;
+            case "ft" -> radius * 0.3048;
+            default -> throw new IllegalArgumentException("Invalid distance unit");
+        };
+
+        if (!Double.isFinite(radius))
+            throw new IllegalArgumentException("Radius out of range");
+
+        SortedSetEntries sortedSet =
+                DataSignatures.sortedSets.get(key);
+
+        List<String> members = new ArrayList<>();
+
+        if (sortedSet != null) {
+            synchronized (sortedSet) {
+                for (SetEntry entry : sortedSet.SearchbyScore) {
+                    if (entry.longitude() == null || entry.latitude() == null)
+                        continue;
+
+                    double distance = distance(
+                            longitude, latitude,
+                            entry.longitude(), entry.latitude()
+                    );
+
+                    if (distance <= radius)
+                        members.add(entry.member());
+                }
+            }
+        }
+
+        writeArrayBulk(out, members);
+    }
+
+    private static double distance(
+            double lon1, double lat1,
+            double lon2, double lat2) {
+
+        double latitude1 = Math.toRadians(lat1);
+        double latitude2 = Math.toRadians(lat2);
+
+        double dLat = latitude2 - latitude1;
+        double dLon = Math.toRadians(lon2 - lon1);
+
+        double a = Math.pow(Math.sin(dLat / 2), 2)
+                + Math.cos(latitude1) * Math.cos(latitude2)
+                * Math.pow(Math.sin(dLon / 2), 2);
+
+        a = Math.min(1, Math.max(0, a));
+
+        return 6372797.560856 *
+                2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    // =========================================================
+    // ACL
+    // =========================================================
+
+    private static void handleAcl(
+            List<String> args,
+            OutputStream out,
+            ConnectionThread connection
+    ) throws IOException, NoSuchAlgorithmException {
+
+        requireArgs(args, 2);
+
+        String subcommand = args.get(1).toUpperCase(Locale.ROOT);
+
+        switch (subcommand) {
+
+            case "WHOAMI": {
+                if (connection == null || !connection.isAuthenticated()) {
+                    out.write("-NOAUTH Authentication required.\r\n"
+                            .getBytes(StandardCharsets.UTF_8));
+                    break;
+                }
+
+                writeBulk(out, connection.getAuthenticatedUser());
+                break;
+            }
+
+            case "SETUSER": {
+                requireArgs(args, 3);
+
+                String username = args.get(2);
+
+                ACLUser user = DataSignatures.users.computeIfAbsent(
+                        username, k -> new ACLUser()
+                );
+
+                synchronized (user) {
+                    for (int i = 3; i < args.size(); i++) {
+                        String rule = args.get(i);
+
+                        if (rule.startsWith(">")) {
+                            String password = rule.substring(1);
+
+                            user.passwords.add(hashPassword(password));
+                            user.nopass = false;
+
+                        } else if (rule.equals("nopass")) {
+                            user.nopass = true;
+                            user.passwords.clear();
+
+                        } else if (rule.equals("resetpass")) {
+                            user.nopass = false;
+                            user.passwords.clear();
+                        }
+                    }
+                }
+
+                writeSimple(out, "OK");
+                break;
+            }
+
+            case "GETUSER": {
+                requireArgs(args, 3);
+
+                ACLUser user = DataSignatures.users.get(args.get(2));
+
+                if (user == null) {
+                    writeNullBulk(out);
+                    break;
+                }
+
+                StringBuilder response = new StringBuilder("*4\r\n");
+
+                appendBulk(response, "flags");
+
+                synchronized (user) {
+                    List<String> flags = new ArrayList<>();
+
+                    if (user.nopass)
+                        flags.add("nopass");
+
+                    response.append("*").append(flags.size()).append("\r\n");
+
+                    for (String flag : flags)
+                        appendBulk(response, flag);
+
+                    appendBulk(response, "passwords");
+
+                    response.append("*").append(user.passwords.size()).append("\r\n");
+
+                    for (String password : user.passwords)
+                        appendBulk(response, password);
+                }
+
+                out.write(response.toString().getBytes(StandardCharsets.UTF_8));
+                break;
+            }
+
+            default:
+                writeError(out, "Unknown ACL subcommand");
+        }
+    }
+
+    private static void handleAuth(
+            List<String> args,
+            OutputStream out,
+            ConnectionThread connection
+    ) throws IOException, NoSuchAlgorithmException {
+
+        if (args.size() != 3)
+            throw new IllegalArgumentException("Wrong number of arguments for AUTH");
+
+        if (connection == null) {
+            writeError(out, "Authentication is unavailable in this context");
+            return;
+        }
+
+        String username = args.get(1);
+        String password = args.get(2);
+
+        ACLUser user = DataSignatures.users.get(username);
+
+        if (user == null) {
+            writeError(out, "WRONGPASS invalid username-password pair");
+            return;
+        }
+
+        boolean valid;
+
+        synchronized (user) {
+            valid = user.passwords.contains(hashPassword(password));
+        }
+
+        if (!valid) {
+            writeError(out, "WRONGPASS invalid username-password pair");
+            return;
+        }
+
+        connection.setAuthenticatedUser(username);
+        writeSimple(out, "OK");
+    }
+
+    private static String hashPassword(String password)
+            throws NoSuchAlgorithmException {
+
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        byte[] hash = digest.digest(password.getBytes(StandardCharsets.UTF_8));
+
+        StringBuilder result = new StringBuilder();
+
+        for (byte b : hash)
+            result.append(String.format("%02x", b & 0xff));
+
+        return result.toString();
     }
 }

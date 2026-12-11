@@ -7,6 +7,8 @@ import java.util.List;
 
 public class RESPParser {
     public static List<String> parseCommand(InputStream inputStream) throws IOException {
+        if (inputStream == null) throw new IllegalArgumentException("InputStream cannot be null");
+
         String header = readLine(inputStream);
         if (header == null) return null;
         if (!header.startsWith("*")) throw new IOException("Invalid RESP array header");
@@ -53,7 +55,10 @@ public class RESPParser {
         int b;
 
         while ((b = inputStream.read()) != '\r') {
-            if (b == -1) return null;
+            if (b == -1) {
+                if (output.size() == 0) return null;
+                throw new EOFException("Incomplete RESP line");
+            }
             output.write(b);
         }
 
