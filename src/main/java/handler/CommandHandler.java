@@ -1191,7 +1191,6 @@ public class CommandHandler {
 
                     break;
                 }
-
                 case "GEOADD": {
                     String key = args.get(1);
 
@@ -1201,58 +1200,66 @@ public class CommandHandler {
                             );
 
                     int added = 0;
+                    boolean invalid = false;
 
+                    // First pass: validate all coordinates before modifying the sorted set.
                     for (int i = 2; i < args.size(); i += 3) {
-
                         double longitude = Double.parseDouble(args.get(i));
                         double latitude = Double.parseDouble(args.get(i + 1));
 
-                        if (longitude < -180 || longitude > 180 ||
-                                latitude < -85.05112878 || latitude > 85.05112878) {
+                        if (!Double.isFinite(longitude) || !Double.isFinite(latitude)
+                                || longitude < -180 || longitude > 180
+                                || latitude < -85.05112878 || latitude > 85.05112878) {
 
                             outputStream.write(
                                     "-ERR invalid longitude,latitude pair\r\n".getBytes()
                             );
 
+                            invalid = true;
                             break;
                         }
+                    }
 
+                    if (invalid) {
+                        break;
+                    }
+
+                    // Second pass: calculate geohash and add members.
+                    for (int i = 2; i < args.size(); i += 3) {
+                        double longitude = Double.parseDouble(args.get(i));
+                        double latitude = Double.parseDouble(args.get(i + 1));
                         String member = args.get(i + 2);
 
-                            double minLon = -180.0;
-                            double maxLon = 180.0;
+                        double minLon = -180.0;
+                        double maxLon = 180.0;
+                        double minLat = -85.05112878;
+                        double maxLat = 85.05112878;
 
-                            double minLat = -85.05112878;
-                            double maxLat = 85.05112878;
+                        long hash = 0;
 
-                            long hash = 0;
+                        for (int j = 0; j < 26; j++) {
+                            double midLon = (minLon + maxLon) / 2;
 
-                            for (int j = 0; j < 26; j++) {
+                            hash <<= 1;
 
-                                // Longitude bit
-                                double midLon = (minLon + maxLon) / 2;
-
-                                hash <<= 1;
-
-                                if (longitude >= midLon) {
-                                    hash |= 1;
-                                    minLon = midLon;
-                                } else {
-                                    maxLon = midLon;
-                                }
-
-                                // Latitude bit
-                                double midLat = (minLat + maxLat) / 2;
-
-                                hash <<= 1;
-
-                                if (latitude >= midLat) {
-                                    hash |= 1;
-                                    minLat = midLat;
-                                } else {
-                                    maxLat = midLat;
-                                }
+                            if (longitude >= midLon) {
+                                hash |= 1;
+                                minLon = midLon;
+                            } else {
+                                maxLon = midLon;
                             }
+
+                            double midLat = (minLat + maxLat) / 2;
+
+                            hash <<= 1;
+
+                            if (latitude >= midLat) {
+                                hash |= 1;
+                                minLat = midLat;
+                            } else {
+                                maxLat = midLat;
+                            }
+                        }
 
                         added += sortedSet.addGeo(
                                 (double) hash,
@@ -1261,7 +1268,10 @@ public class CommandHandler {
                                 latitude
                         );
                     }
-                    outputStream.write((":" + added + "\r\n").getBytes());
+
+                    outputStream.write(
+                            (":" + added + "\r\n").getBytes()
+                    );
 
                     break;
                 }
