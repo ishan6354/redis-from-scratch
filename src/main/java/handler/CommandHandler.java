@@ -1556,10 +1556,12 @@ public class CommandHandler {
                                 }
 
                                 else if (rule.equalsIgnoreCase("nopass")) {
+                                    user.nopass = true;
                                     user.passwords.clear();
                                 }
 
                                 else if (rule.equalsIgnoreCase("resetpass")) {
+                                    user.nopass = false;
                                     user.passwords.clear();
                                 }
 
@@ -1580,6 +1582,7 @@ public class CommandHandler {
                                 }
 
                                 else if (rule.startsWith(">")) {
+                                    user.nopass = false;
                                     user.passwords.add(rule.substring(1));
                                 }
 
@@ -1595,6 +1598,7 @@ public class CommandHandler {
                             outputStream.write("+OK\r\n".getBytes());
                             break;
                         }
+
 
                         case "GETUSER": {
                             String username = args.get(2);
