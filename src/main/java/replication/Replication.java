@@ -75,7 +75,7 @@ public class Replication {
                 }
 
                 CommandHandler.handle(command, new ByteArrayOutputStream(),
-                        new boolean[]{false}, new ArrayList<>(), new HashMap<>());
+                        new boolean[]{false}, new ArrayList<>(), new HashMap<>(),null);
             }
         } catch (Exception e) {
             e.printStackTrace();

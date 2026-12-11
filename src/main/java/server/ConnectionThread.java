@@ -10,6 +10,9 @@ import java.util.*;
 public class ConnectionThread implements Runnable {
     Socket clientSocket;
 
+    // Each client connection has its own authenticated user.
+    private String authenticatedUser = "default";
+
     public ConnectionThread(Socket clientSocket) {
         this.clientSocket = clientSocket;
     }
@@ -26,11 +29,26 @@ public class ConnectionThread implements Runnable {
 
             while (true) {
                 List<String> args = RESPParser.parseCommand(inputStream);
-                CommandHandler.handle(args, outputStream, inTransaction,
-                        transactionQueue, watchedKeys);
+
+                CommandHandler.handle(
+                        args,
+                        outputStream,
+                        inTransaction,
+                        transactionQueue,
+                        watchedKeys,
+                        this
+                );
             }
         } catch (IOException | InterruptedException e) {
             throw new RuntimeException(e);
         }
+    }
+
+    public String getAuthenticatedUser() {
+        return authenticatedUser;
+    }
+
+    public void setAuthenticatedUser(String username) {
+        this.authenticatedUser = username;
     }
 }

@@ -75,6 +75,10 @@ public class AOFReader {
 
     private static void replay(Path file) throws IOException {
 
+        boolean[] inTransaction = {false};
+        List<List<String>> transactionQueue = new ArrayList<>();
+        Map<String, Long> watchedKeys = new HashMap<>();
+
         try (InputStream input = Files.newInputStream(file)) {
 
             while (true) {
@@ -87,16 +91,15 @@ public class AOFReader {
 
                 // Execute command without sending a response to a client
 
-                boolean[] inTransaction = {false};
-                List<List<String>> transactionQueue = new ArrayList<>();
-                Map<String, Long> watchedKeys = new HashMap<>();
+
 
                 CommandHandler.handle(
                         args,
                         OutputStream.nullOutputStream(),
                         inTransaction,
                         transactionQueue,
-                        watchedKeys
+                        watchedKeys,
+                        null
                 );
             }
         } catch (InterruptedException e) {

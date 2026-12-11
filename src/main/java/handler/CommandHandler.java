@@ -3,6 +3,7 @@ package handler;
 import config.PersistenceConfig;
 import config.ServerConfig;
 import replication.ReplicationManager;
+import server.ConnectionThread;
 import storage.*;
 import utils.AOFWriter;
 import utils.globtoRegex;
@@ -18,7 +19,7 @@ public class CommandHandler {
 
     public static void handle(List<String> args, OutputStream outputStream,
                               boolean[] inTransaction, List<List<String>> transactionQueue,
-                              Map<String, Long> watchedKeys) throws IOException, InterruptedException {
+                              Map<String, Long> watchedKeys, ConnectionThread connection) throws IOException, InterruptedException {
 
         String command = args.getFirst().toUpperCase(), header;
         final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(1);
@@ -1523,6 +1524,16 @@ public class CommandHandler {
                     String subcommand = args.get(1).toUpperCase();
 
                     switch (subcommand) {
+
+                        case "WHOAMI": {
+                            String username = connection.getAuthenticatedUser();
+
+                            outputStream.write(
+                                    ("$" + username.length() + "\r\n"
+                                            + username + "\r\n").getBytes()
+                            );
+                            break;
+                        }
 
                         case "SETUSER": {
 
