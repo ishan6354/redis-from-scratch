@@ -1643,6 +1643,8 @@ public class CommandHandler {
                     String hashedPassword =  hex.toString();
 
                     if (user.passwords.contains(hashedPassword)) {
+                        connection.setAuthenticatedUser(username);
+
                         outputStream.write(
                                 "+OK\r\n".getBytes(StandardCharsets.UTF_8)
                         );
