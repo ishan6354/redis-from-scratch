@@ -1612,12 +1612,21 @@ public class CommandHandler {
 
                             StringBuilder response = new StringBuilder("*12\r\n");
 
-                            // flags
                             response.append("$5\r\nflags\r\n");
-                            response.append("*").append(user.enabled ? 1 : 0).append("\r\n");
+
+                            int flagCount = 0;
+
+                            if (user.enabled) flagCount++;
+                            if (user.nopass) flagCount++;
+
+                            response.append("*").append(flagCount).append("\r\n");
 
                             if (user.enabled) {
                                 response.append("$2\r\non\r\n");
+                            }
+
+                            if (user.nopass) {
+                                response.append("$6\r\nnopass\r\n");
                             }
 
                             // passwords
