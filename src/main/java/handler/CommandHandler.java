@@ -624,7 +624,7 @@ public class CommandHandler {
                         ByteArrayOutputStream temp = new ByteArrayOutputStream();
 
                         for (List<String> cmd : transactionQueue)
-                            handle(cmd, temp, new boolean[]{false}, new ArrayList<>(), watchedKeys);
+                            handle(cmd, temp, new boolean[]{false}, new ArrayList<>(), watchedKeys,connection);
 
                         outputStream.write(("*" + transactionQueue.size() + "\r\n").getBytes());
                         outputStream.write(temp.toByteArray());
