@@ -1194,10 +1194,7 @@ public class CommandHandler {
                 case "GEOADD": {
                     String key = args.get(1);
 
-                    SortedSetEntries sortedSet =
-                            DataSignatures.sortedSets.computeIfAbsent(
-                                    key, k -> new SortedSetEntries()
-                            );
+
 
                     int added = 0;
                     boolean invalid = false;
@@ -1223,6 +1220,10 @@ public class CommandHandler {
                     if (invalid) {
                         break;
                     }
+                    SortedSetEntries sortedSet =
+                            DataSignatures.sortedSets.computeIfAbsent(
+                                    key, k -> new SortedSetEntries()
+                            );
 
                     // Second pass: calculate geohash and add members.
                     for (int i = 2; i < args.size(); i += 3) {
