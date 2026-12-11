@@ -2042,7 +2042,8 @@ public class CommandHandler {
         ACLUser user = DataSignatures.users.get(username);
 
         if (user == null) {
-            writeError(out, "WRONGPASS invalid username-password pair");
+            out.write("-WRONGPASS invalid username-password pair\r\n"
+                    .getBytes(StandardCharsets.UTF_8));
             return;
         }
 
@@ -2053,7 +2054,8 @@ public class CommandHandler {
         }
 
         if (!valid) {
-            writeError(out, "WRONGPASS invalid username-password pair");
+            out.write("-WRONGPASS invalid username-password pair\r\n"
+                    .getBytes(StandardCharsets.UTF_8));
             return;
         }
 
