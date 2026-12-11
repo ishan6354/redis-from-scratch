@@ -18,8 +18,6 @@ public class DataSignatures {
     static {
         ACLUser defaultUser = new ACLUser();
         defaultUser.enabled = true;
-        defaultUser.allowedCommands.add("@all");
-        defaultUser.allowedKeys.add("*");
         defaultUser.nopass =  true;
         users.put("default", defaultUser);
     }
