@@ -1604,55 +1604,58 @@ public class CommandHandler {
     private static void handleGeoAdd(List<String> args, OutputStream out)
             throws IOException {
 
-        String key = args.get(1);
+        try {
+            String key = args.get(1);
 
-        // Validate every coordinate before modifying anything.
-        for (int i = 2; i < args.size(); i += 3) {
-            double longitude = Double.parseDouble(args.get(i));
-            double latitude = Double.parseDouble(args.get(i + 1));
-            validateCoordinates(longitude, latitude);
-        }
-
-        SortedSetEntries sortedSet =
-                DataSignatures.sortedSets.computeIfAbsent(
-                        key, k -> new SortedSetEntries()
-                );
-
-        int added = 0;
-        boolean changed = false;
-
-        synchronized (DataSignatures.keyVersions) {
-            synchronized (sortedSet) {
-                for (int i = 2; i < args.size(); i += 3) {
-                    double longitude = Double.parseDouble(args.get(i));
-                    double latitude = Double.parseDouble(args.get(i + 1));
-                    String member = args.get(i + 2);
-
-                    double score = geoHash(longitude, latitude);
-
-                    SetEntry previous = sortedSet.getEntry(member);
-
-                    if (previous == null ||
-                            Double.compare(previous.score(), score) != 0)
-                        changed = true;
-
-                    // Store the coordinates represented by the geohash cell.
-                    double[] point = decodeGeoHash(score);
-
-                    added += sortedSet.addGeo(
-                            score, member, point[0], point[1]
-                    );
-                }
-
-                if (changed)
-                    DataSignatures.markModified(key);
+            // Validate every coordinate before modifying anything.
+            for (int i = 2; i < args.size(); i += 3) {
+                double longitude = Double.parseDouble(args.get(i));
+                double latitude = Double.parseDouble(args.get(i + 1));
+                validateCoordinates(longitude, latitude);
             }
+
+            SortedSetEntries sortedSet =
+                    DataSignatures.sortedSets.computeIfAbsent(
+                            key, k -> new SortedSetEntries()
+                    );
+
+            int added = 0;
+            boolean changed = false;
+
+            synchronized (DataSignatures.keyVersions) {
+                synchronized (sortedSet) {
+                    for (int i = 2; i < args.size(); i += 3) {
+                        double longitude = Double.parseDouble(args.get(i));
+                        double latitude = Double.parseDouble(args.get(i + 1));
+                        String member = args.get(i + 2);
+
+                        double score = geoHash(longitude, latitude);
+                        SetEntry previous = sortedSet.getEntry(member);
+
+                        if (previous == null ||
+                                Double.compare(previous.score(), score) != 0)
+                            changed = true;
+
+                        double[] point = decodeGeoHash(score);
+
+                        added += sortedSet.addGeo(
+                                score, member, point[0], point[1]
+                        );
+                    }
+
+                    if (changed)
+                        DataSignatures.markModified(key);
+                }
+            }
+
+            if (changed)
+                persistAndPropagate(args);
+
+            writeInteger(out, added);
+
+        } catch (IllegalArgumentException e) {
+            writeError(out, e.getMessage());
         }
-
-        if (changed)
-            persistAndPropagate(args);
-
-        writeInteger(out, added);
     }
 
     private static void validateCoordinates(double longitude, double latitude) {
