@@ -1368,20 +1368,62 @@ public class CommandHandler {
                     SetEntry entry1 = sortedSet.getEntry(member1);
                     SetEntry entry2 = sortedSet.getEntry(member2);
 
-                    if (entry1 == null || entry2 == null
-                            || entry1.longitude() == null || entry1.latitude() == null
-                            || entry2.longitude() == null || entry2.latitude() == null) {
-
+                    if (entry1 == null || entry2 == null) {
                         outputStream.write("$-1\r\n".getBytes());
                         break;
                     }
 
-                    double lat1 = Math.toRadians(entry1.latitude());
-                    double lon1 = Math.toRadians(entry1.longitude());
+                    // Decode first member's geohash.
+                    double minLon1 = -180.0, maxLon1 = 180.0;
+                    double minLat1 = -85.05112878, maxLat1 = 85.05112878;
 
-                    double lat2 = Math.toRadians(entry2.latitude());
-                    double lon2 = Math.toRadians(entry2.longitude());
+                    long hash1 = (long) entry1.score();
 
+                    for (int j = 0; j < 26; j++) {
+                        double midLon = (minLon1 + maxLon1) / 2;
+
+                        if ((hash1 & (1L << (51 - 2 * j))) != 0)
+                            minLon1 = midLon;
+                        else
+                            maxLon1 = midLon;
+
+                        double midLat = (minLat1 + maxLat1) / 2;
+
+                        if ((hash1 & (1L << (50 - 2 * j))) != 0)
+                            minLat1 = midLat;
+                        else
+                            maxLat1 = midLat;
+                    }
+
+                    double lon1 = Math.toRadians((minLon1 + maxLon1) / 2);
+                    double lat1 = Math.toRadians((minLat1 + maxLat1) / 2);
+
+                    // Decode second member's geohash.
+                    double minLon2 = -180.0, maxLon2 = 180.0;
+                    double minLat2 = -85.05112878, maxLat2 = 85.05112878;
+
+                    long hash2 = (long) entry2.score();
+
+                    for (int j = 0; j < 26; j++) {
+                        double midLon = (minLon2 + maxLon2) / 2;
+
+                        if ((hash2 & (1L << (51 - 2 * j))) != 0)
+                            minLon2 = midLon;
+                        else
+                            maxLon2 = midLon;
+
+                        double midLat = (minLat2 + maxLat2) / 2;
+
+                        if ((hash2 & (1L << (50 - 2 * j))) != 0)
+                            minLat2 = midLat;
+                        else
+                            maxLat2 = midLat;
+                    }
+
+                    double lon2 = Math.toRadians((minLon2 + maxLon2) / 2);
+                    double lat2 = Math.toRadians((minLat2 + maxLat2) / 2);
+
+                    // Haversine calculation.
                     double dLat = lat2 - lat1;
                     double dLon = lon2 - lon1;
 
@@ -1389,12 +1431,8 @@ public class CommandHandler {
                             + Math.cos(lat1) * Math.cos(lat2)
                             * Math.pow(Math.sin(dLon / 2), 2);
 
-                    double c = 2 * Math.atan2(
-                            Math.sqrt(a),
-                            Math.sqrt(1 - a)
-                    );
+                    double c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 
-                    // Distance is always in meters.
                     double distance = 6372797.560856 * c;
 
                     String result = BigDecimal.valueOf(distance).toPlainString();
