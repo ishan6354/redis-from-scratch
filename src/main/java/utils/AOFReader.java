@@ -77,8 +77,6 @@ public class AOFReader {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IOException(e);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IOException(e);
         }
     }
 }
