@@ -1096,6 +1096,29 @@ public class CommandHandler {
 
                     break;
                 }
+
+                case "BITCOUNT": {
+                    String key = args.get(1);
+
+                    String value = DataSignatures.cache.get(key);
+
+                    if (value == null) {
+                        outputStream.write(":0\r\n".getBytes());
+                        break;
+                    }
+
+                    byte[] data = value.getBytes(StandardCharsets.ISO_8859_1);
+
+                    long count = 0;
+
+                    for (byte b : data) {
+                        count += Integer.bitCount(b & 0xFF);
+                    }
+
+                    outputStream.write((":" + count + "\r\n").getBytes());
+
+                    break;
+                }
             }
         }
 
