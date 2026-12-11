@@ -1096,7 +1096,6 @@ public class CommandHandler {
 
                     break;
                 }
-
                 case "BITCOUNT": {
                     String key = args.get(1);
 
@@ -1109,16 +1108,38 @@ public class CommandHandler {
 
                     byte[] data = value.getBytes(StandardCharsets.ISO_8859_1);
 
+                    int start = 0;
+                    int end = data.length - 1;
+
+                    if (args.size() >= 4) {
+                        start = Integer.parseInt(args.get(2));
+                        end = Integer.parseInt(args.get(3));
+
+                        // Support negative indexes
+                        if (start < 0) {
+                            start = data.length + start;
+                        }
+
+                        if (end < 0) {
+                            end = data.length + end;
+                        }
+
+                        start = Math.max(start, 0);
+                        end = Math.min(end, data.length - 1);
+                    }
+
                     long count = 0;
 
-                    for (byte b : data) {
-                        count += Integer.bitCount(b & 0xFF);
+                    for (int i = start; i <= end; i++) {
+                        count += Integer.bitCount(data[i] & 0xFF);
                     }
 
                     outputStream.write((":" + count + "\r\n").getBytes());
 
                     break;
                 }
+
+
             }
         }
 
