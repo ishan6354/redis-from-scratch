@@ -14,6 +14,14 @@ public class DataSignatures {
     public static Map<String, Long> keyVersions = new ConcurrentHashMap<>();
     public static Map<String, SortedSetEntries> sortedSets =
             new ConcurrentHashMap<>();
+    public static Map<String, ACLUser> users = new ConcurrentHashMap<>();
+    static {
+        ACLUser defaultUser = new ACLUser();
+        defaultUser.enabled = true;
+        defaultUser.allowedCommands.add("@all");
+        defaultUser.allowedKeys.add("*");
+        users.put("default", defaultUser);
+    }
 
     public static void markModified(String key) {
         if (keyVersions.containsKey(key)) {

@@ -3,10 +3,7 @@ package handler;
 import config.PersistenceConfig;
 import config.ServerConfig;
 import replication.ReplicationManager;
-import storage.DataSignatures;
-import storage.SetEntry;
-import storage.SortedSetEntries;
-import storage.StreamEntry;
+import storage.*;
 import utils.AOFWriter;
 import utils.globtoRegex;
 
@@ -1521,10 +1518,117 @@ public class CommandHandler {
 
                     break;
                 }
+                case "ACL": {
 
-                case "ACL" :{
+                    String subcommand = args.get(1).toUpperCase();
 
-                    outputStream.write("$7\r\ndefault\r\n".getBytes());
+                    switch (subcommand) {
+
+                        case "SETUSER": {
+
+                            String username = args.get(2);
+
+                            ACLUser user = DataSignatures.users.computeIfAbsent(
+                                    username, k -> new ACLUser()
+                            );
+
+                            for (int i = 3; i < args.size(); i++) {
+
+                                String rule = args.get(i);
+
+                                if (rule.equalsIgnoreCase("on")) {
+                                    user.enabled = true;
+                                }
+
+                                else if (rule.equalsIgnoreCase("off")) {
+                                    user.enabled = false;
+                                }
+
+                                else if (rule.equalsIgnoreCase("nopass")) {
+                                    user.passwords.clear();
+                                }
+
+                                else if (rule.equalsIgnoreCase("resetpass")) {
+                                    user.passwords.clear();
+                                }
+
+                                else if (rule.equalsIgnoreCase("+@all")) {
+                                    user.allowedCommands.add("@all");
+                                }
+
+                                else if (rule.equalsIgnoreCase("-@all")) {
+                                    user.allowedCommands.clear();
+                                }
+
+                                else if (rule.startsWith("+")) {
+                                    user.allowedCommands.add(rule.substring(1).toUpperCase());
+                                }
+
+                                else if (rule.startsWith("-")) {
+                                    user.allowedCommands.remove(rule.substring(1).toUpperCase());
+                                }
+
+                                else if (rule.startsWith(">")) {
+                                    user.passwords.add(rule.substring(1));
+                                }
+
+                                else if (rule.startsWith("<")) {
+                                    user.passwords.remove(rule.substring(1));
+                                }
+
+                                else if (rule.startsWith("~")) {
+                                    user.allowedKeys.add(rule.substring(1));
+                                }
+                            }
+
+                            outputStream.write("+OK\r\n".getBytes());
+                            break;
+                        }
+
+                        case "GETUSER": {
+
+                            String username = args.get(2);
+
+                            ACLUser user = DataSignatures.users.get(username);
+
+                            if (user == null) {
+                                outputStream.write("$-1\r\n".getBytes());
+                                break;
+                            }
+
+                            // Basic ACL GETUSER response.
+                            StringBuilder response = new StringBuilder("*10\r\n");
+
+                            response.append("*1\r\n$5\r\nflags\r\n");
+                            response.append("*1\r\n$")
+                                    .append(user.enabled ? 2 : 3)
+                                    .append("\r\n")
+                                    .append(user.enabled ? "on" : "off")
+                                    .append("\r\n");
+
+                            response.append("*1\r\n$9\r\npasswords\r\n*0\r\n");
+
+                            response.append("*1\r\n$8\r\ncommands\r\n");
+                            response.append("$4\r\n+@all\r\n");
+
+                            response.append("*1\r\n$4\r\nkeys\r\n");
+                            response.append("$2\r\n~*\r\n");
+
+                            response.append("*1\r\n$8\r\nchannels\r\n");
+                            response.append("$2\r\n&*\r\n");
+
+                            response.append("*1\r\n$9\r\nselectors\r\n*0\r\n");
+
+                            outputStream.write(response.toString().getBytes());
+                            break;
+                        }
+
+                        default:
+                            outputStream.write("-ERR Unknown ACL subcommand\r\n".getBytes());
+                            break;
+                    }
+
+                    break;
                 }
             }
         }
