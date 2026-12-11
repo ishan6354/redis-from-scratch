@@ -17,7 +17,6 @@ public class DataSignatures {
     public static Map<String, ACLUser> users = new ConcurrentHashMap<>();
     static {
         ACLUser defaultUser = new ACLUser();
-        defaultUser.enabled = true;
         defaultUser.nopass =  true;
         users.put("default", defaultUser);
     }

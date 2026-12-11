@@ -58,9 +58,7 @@ public class ConnectionThread implements Runnable {
                         this
                 );
             }
-        } catch (IOException | InterruptedException e) {
-            throw new RuntimeException(e);
-        } catch (NoSuchAlgorithmException e) {
+        } catch (IOException | InterruptedException | NoSuchAlgorithmException e) {
             throw new RuntimeException(e);
         }
     }

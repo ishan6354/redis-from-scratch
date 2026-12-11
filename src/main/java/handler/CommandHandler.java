@@ -1528,12 +1528,21 @@ public class CommandHandler {
                     switch (subcommand) {
 
                         case "WHOAMI": {
+                            if (connection == null || !connection.isAuthenticated()) {
+                                outputStream.write(
+                                        "-NOAUTH Authentication required.\r\n"
+                                                .getBytes(StandardCharsets.UTF_8)
+                                );
+                                break;
+                            }
+
                             String username = connection.getAuthenticatedUser();
 
                             outputStream.write(
                                     ("$" + username.length() + "\r\n" +
                                             username + "\r\n").getBytes(StandardCharsets.UTF_8)
                             );
+
                             break;
                         }
                         case "SETUSER": {
@@ -1623,9 +1632,9 @@ public class CommandHandler {
 
                     ACLUser user = DataSignatures.users.get(username);
 
-                    if (user == null || !user.enabled) {
+                    if (user == null ) {
                         outputStream.write(
-                                "-WRONGPASS invalid username-password pair or user is disabled.\r\n"
+                                "-WRONGPASS invalid username-password pair\r\n"
                                         .getBytes(StandardCharsets.UTF_8)
                         );
                         break;
@@ -1650,7 +1659,7 @@ public class CommandHandler {
                         );
                     } else {
                         outputStream.write(
-                                "-WRONGPASS invalid username-password pair or user is disabled.\r\n"
+                                "-WRONGPASS invalid username-password pair\r\n"
                                         .getBytes(StandardCharsets.UTF_8)
                         );
                     }
