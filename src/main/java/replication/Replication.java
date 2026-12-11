@@ -99,6 +99,9 @@ public class Replication {
     }
 
     private static void receiveRDB(InputStream input, long length) throws IOException {
+        if (length < 0)
+            throw new IOException("Invalid RDB length");
+
         Path tempFile = Files.createTempFile("redis-replication-", ".rdb");
 
         try {
@@ -116,7 +119,9 @@ public class Replication {
 
                     if (bytesRead == 0) {
                         int b = input.read();
-                        if (b == -1) throw new EOFException("Incomplete RDB transfer");
+                        if (b == -1)
+                            throw new EOFException("Incomplete RDB transfer");
+
                         fileOutput.write(b);
                         remaining--;
                     } else {
@@ -126,8 +131,8 @@ public class Replication {
                 }
             }
 
-            if (input.read() != '\r' || input.read() != '\n')
-                throw new IOException("Invalid RDB terminator");
+            // Do not read another byte here.
+            // The next byte belongs to the next RESP replication command.
 
             Map<String, String> snapshot = new HashMap<>();
 
