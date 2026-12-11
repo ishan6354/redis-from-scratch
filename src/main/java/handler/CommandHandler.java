@@ -1207,6 +1207,16 @@ public class CommandHandler {
                         double longitude = Double.parseDouble(args.get(i));
                         double latitude = Double.parseDouble(args.get(i + 1));
 
+                        if (longitude < -180 || longitude > 180 ||
+                                latitude < -85.05112878 || latitude > 85.05112878) {
+
+                            outputStream.write(
+                                    "-ERR invalid longitude,latitude pair\r\n".getBytes()
+                            );
+
+                            break;
+                        }
+
                         String member = args.get(i + 2);
 
                             double minLon = -180.0;
