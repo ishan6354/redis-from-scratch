@@ -1586,7 +1586,6 @@ public class CommandHandler {
                         }
 
                         case "GETUSER": {
-
                             String username = args.get(2);
 
                             ACLUser user = DataSignatures.users.get(username);
@@ -1596,36 +1595,54 @@ public class CommandHandler {
                                 break;
                             }
 
-                            // Basic ACL GETUSER response.
-                            StringBuilder response = new StringBuilder("*10\r\n");
+                            StringBuilder response = new StringBuilder("*12\r\n");
 
-                            response.append("*1\r\n$5\r\nflags\r\n");
-                            response.append("*1\r\n$")
-                                    .append(user.enabled ? 2 : 3)
-                                    .append("\r\n")
-                                    .append(user.enabled ? "on" : "off")
-                                    .append("\r\n");
+                            // flags
+                            response.append("$5\r\nflags\r\n");
+                            response.append("*").append(user.enabled ? 1 : 0).append("\r\n");
 
-                            response.append("*1\r\n$9\r\npasswords\r\n*0\r\n");
+                            if (user.enabled) {
+                                response.append("$2\r\non\r\n");
+                            }
 
-                            response.append("*1\r\n$8\r\ncommands\r\n");
-                            response.append("$4\r\n+@all\r\n");
+                            // passwords
+                            response.append("$9\r\npasswords\r\n");
+                            response.append("*").append(user.passwords.size()).append("\r\n");
 
-                            response.append("*1\r\n$4\r\nkeys\r\n");
-                            response.append("$2\r\n~*\r\n");
+                            for (String password : user.passwords) {
+                                response.append("$").append(password.length())
+                                        .append("\r\n").append(password).append("\r\n");
+                            }
 
-                            response.append("*1\r\n$8\r\nchannels\r\n");
+                            // commands
+                            response.append("$8\r\ncommands\r\n");
+                            String commands = user.allowedCommands.contains("@all")
+                                    ? "+@all"
+                                    : String.join(" ", user.allowedCommands);
+
+                            response.append("$").append(commands.length())
+                                    .append("\r\n").append(commands).append("\r\n");
+
+                            // keys
+                            response.append("$4\r\nkeys\r\n");
+                            String keys = user.allowedKeys.isEmpty()
+                                    ? ""
+                                    : String.join(" ", user.allowedKeys);
+
+                            response.append("$").append(keys.length())
+                                    .append("\r\n").append(keys).append("\r\n");
+
+                            // channels
+                            response.append("$8\r\nchannels\r\n");
                             response.append("$2\r\n&*\r\n");
 
-                            response.append("*1\r\n$9\r\nselectors\r\n*0\r\n");
+                            // selectors
+                            response.append("$9\r\nselectors\r\n");
+                            response.append("*0\r\n");
 
                             outputStream.write(response.toString().getBytes());
                             break;
                         }
-
-                        default:
-                            outputStream.write("-ERR Unknown ACL subcommand\r\n".getBytes());
-                            break;
                     }
 
                     break;
