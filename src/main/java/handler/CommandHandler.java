@@ -1822,10 +1822,7 @@ public class CommandHandler {
             return;
         }
 
-        double distance = distance(
-                first.longitude(), first.latitude(),
-                second.longitude(), second.latitude()
-        );
+        double distance = geoDistance(lon1, lat1, lon2, lat2);
 
         String unit = args.size() == 5
                 ? args.get(4).toLowerCase(Locale.ROOT)
@@ -1897,6 +1894,25 @@ public class CommandHandler {
         }
 
         writeArrayBulk(out, members);
+    }
+    private static final double EARTH_RADIUS_IN_METERS = 6372797.560856;
+
+    private static double geoDistance(double lon1, double lat1, double lon2, double lat2) {
+        double lon1r = Math.toRadians(lon1);
+        double lon2r = Math.toRadians(lon2);
+        double lat1r = Math.toRadians(lat1);
+        double lat2r = Math.toRadians(lat2);
+
+        double v = Math.sin((lon2r - lon1r) / 2.0);
+
+        if (v == 0.0) {
+            return EARTH_RADIUS_IN_METERS * Math.abs(lat2r - lat1r);
+        }
+
+        double u = Math.sin((lat2r - lat1r) / 2.0);
+        double a = u * u + Math.cos(lat1r) * Math.cos(lat2r) * v * v;
+
+        return 2.0 * EARTH_RADIUS_IN_METERS * Math.asin(Math.sqrt(a));
     }
 
     private static double distance(
