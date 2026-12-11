@@ -20,7 +20,7 @@ public class DataSignatures {
         defaultUser.enabled = true;
         defaultUser.allowedCommands.add("@all");
         defaultUser.allowedKeys.add("*");
-        defaultUser.nopass = false;
+        defaultUser.nopass =  true;
         users.put("default", defaultUser);
     }
 
