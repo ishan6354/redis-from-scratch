@@ -1529,14 +1529,12 @@ public class CommandHandler {
                             String username = connection.getAuthenticatedUser();
 
                             outputStream.write(
-                                    ("$" + username.length() + "\r\n"
-                                            + username + "\r\n").getBytes()
+                                    ("$" + username.length() + "\r\n" +
+                                            username + "\r\n").getBytes(StandardCharsets.UTF_8)
                             );
                             break;
                         }
-
                         case "SETUSER": {
-
                             String username = args.get(2);
 
                             ACLUser user = DataSignatures.users.computeIfAbsent(
@@ -1544,69 +1542,55 @@ public class CommandHandler {
                             );
 
                             for (int i = 3; i < args.size(); i++) {
-
                                 String rule = args.get(i);
 
-                                if (rule.equalsIgnoreCase("on")) {
+                                if (rule.equals("on")) {
                                     user.enabled = true;
                                 }
-
-                                else if (rule.equalsIgnoreCase("off")) {
+                                else if (rule.equals("off")) {
                                     user.enabled = false;
                                 }
-
-                                else if (rule.equalsIgnoreCase("nopass")) {
+                                else if (rule.equals("nopass")) {
                                     user.nopass = true;
                                     user.passwords.clear();
                                 }
-
-                                else if (rule.equalsIgnoreCase("resetpass")) {
+                                else if (rule.equals("resetpass")) {
                                     user.nopass = false;
                                     user.passwords.clear();
                                 }
-
-                                else if (rule.equalsIgnoreCase("+@all")) {
+                                else if (rule.equals("+@all")) {
                                     user.allowedCommands.add("@all");
                                 }
-
-                                else if (rule.equalsIgnoreCase("-@all")) {
+                                else if (rule.equals("-@all")) {
                                     user.allowedCommands.clear();
                                 }
-
                                 else if (rule.startsWith("+")) {
                                     user.allowedCommands.add(rule.substring(1).toUpperCase());
                                 }
-
                                 else if (rule.startsWith("-")) {
                                     user.allowedCommands.remove(rule.substring(1).toUpperCase());
                                 }
-
                                 else if (rule.startsWith(">")) {
                                     user.nopass = false;
                                     user.passwords.add(rule.substring(1));
                                 }
-
                                 else if (rule.startsWith("<")) {
                                     user.passwords.remove(rule.substring(1));
                                 }
-
                                 else if (rule.startsWith("~")) {
                                     user.allowedKeys.add(rule.substring(1));
                                 }
                             }
 
-                            outputStream.write("+OK\r\n".getBytes());
+                            outputStream.write("+OK\r\n".getBytes(StandardCharsets.UTF_8));
                             break;
                         }
-
-
                         case "GETUSER": {
                             String username = args.get(2);
-
                             ACLUser user = DataSignatures.users.get(username);
 
                             if (user == null) {
-                                outputStream.write("$-1\r\n".getBytes());
+                                outputStream.write("$-1\r\n".getBytes(StandardCharsets.UTF_8));
                                 break;
                             }
 
@@ -1614,22 +1598,17 @@ public class CommandHandler {
 
                             // flags
                             response.append("$5\r\nflags\r\n");
+                            int flagCount = user.nopass ? 2 : 1;
+                            response.append("*").append(flagCount).append("\r\n");
 
-                            List<String> flags = new ArrayList<>();
-
-                            flags.add(user.enabled ? "on" : "off");
-
-                            if (user.nopass) {
-                                flags.add("nopass");
+                            if (user.enabled) {
+                                response.append("$2\r\non\r\n");
+                            } else {
+                                response.append("$3\r\noff\r\n");
                             }
 
-                            response.append("*").append(flags.size()).append("\r\n");
-
-                            for (String flag : flags) {
-                                response.append("$").append(flag.length())
-                                        .append("\r\n")
-                                        .append(flag)
-                                        .append("\r\n");
+                            if (user.nopass) {
+                                response.append("$6\r\nnopass\r\n");
                             }
 
                             // passwords
@@ -1643,6 +1622,7 @@ public class CommandHandler {
 
                             // commands
                             response.append("$8\r\ncommands\r\n");
+
                             String commands = user.allowedCommands.contains("@all")
                                     ? "+@all"
                                     : String.join(" ", user.allowedCommands);
@@ -1652,6 +1632,7 @@ public class CommandHandler {
 
                             // keys
                             response.append("$4\r\nkeys\r\n");
+
                             String keys = user.allowedKeys.isEmpty()
                                     ? ""
                                     : String.join(" ", user.allowedKeys);
@@ -1667,9 +1648,12 @@ public class CommandHandler {
                             response.append("$9\r\nselectors\r\n");
                             response.append("*0\r\n");
 
-                            outputStream.write(response.toString().getBytes());
+                            outputStream.write(response.toString().getBytes(StandardCharsets.UTF_8));
                             break;
                         }
+
+
+
                     }
 
                     break;
