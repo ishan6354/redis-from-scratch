@@ -5,5 +5,5 @@ import java.util.Set;
 
 public class ACLUser {
     public boolean nopass;
-    public Set<String> passwords;
+    public Set<String> passwords = new HashSet<>();
 }
