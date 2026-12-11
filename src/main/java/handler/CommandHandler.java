@@ -1016,7 +1016,6 @@ public class CommandHandler {
                 .getBytes(StandardCharsets.UTF_8));
 
         out.write(emptyRDB);
-        out.write("\r\n".getBytes(StandardCharsets.UTF_8));
         out.flush();
 
         ReplicationManager.addReplica(out);
