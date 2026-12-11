@@ -1521,6 +1521,11 @@ public class CommandHandler {
 
                     break;
                 }
+
+                case "ACL" :{
+
+                    outputStream.write("$7\\r\\ndefault\\r\\n".getBytes());
+                }
             }
         }
 
