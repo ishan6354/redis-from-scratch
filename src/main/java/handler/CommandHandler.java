@@ -45,17 +45,7 @@ public class CommandHandler {
             Map<String, Long> watchedKeys,
             ConnectionThread connection
     ) throws IOException, InterruptedException, NoSuchAlgorithmException {
-
-        if (args == null || args.isEmpty())
-            throw new IOException("Empty command");
-
-        if (out == null)
-            throw new IOException("OutputStream cannot be null");
-
-        if (inTransaction == null || transactionQueue == null || watchedKeys == null)
-            throw new IOException("Invalid transaction state");
-
-        String command = args.get(0).toUpperCase(Locale.ROOT);
+        String command = args.getFirst().toUpperCase(Locale.ROOT);
 
         if (DataSignatures.clientSubscriptions.containsKey(out)
                 && !Set.of("SUBSCRIBE", "UNSUBSCRIBE", "PING").contains(command)) {

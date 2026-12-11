@@ -58,6 +58,8 @@ public class ConnectionThread implements Runnable {
             Thread.currentThread().interrupt();
         } catch (IOException e) {
             System.err.println("Client connection error: " + e.getMessage());
+        } catch (NoSuchAlgorithmException e) {
+            throw new RuntimeException(e);
         } finally {
             cleanupSubscriptions(outputStream);
         }
