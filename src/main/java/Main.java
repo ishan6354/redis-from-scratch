@@ -18,105 +18,89 @@ public class Main {
 
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
-                case "--port":
-                    port = Integer.parseInt(args[++i]);
-                    break;
+                case "--port" -> {
+                    if (++i >= args.length) throw new IllegalArgumentException("Missing --port value");
+                    port = Integer.parseInt(args[i]);
+                    if (port < 1 || port > 65535) throw new IllegalArgumentException("Invalid port");
+                }
+                case "--replicaof" -> {
+                    if (++i >= args.length) throw new IllegalArgumentException("Missing --replicaof value");
+                    String[] master = args[i].trim().split("\\s+");
+                    if (master.length != 2) throw new IllegalArgumentException("Invalid --replicaof format");
 
-                case "--replicaof":
                     ServerConfig.isReplica = true;
-                    String[] master = args[++i].split("\\s+");
                     ServerConfig.masterHost = master[0];
                     ServerConfig.masterPort = Integer.parseInt(master[1]);
-                    break;
 
-                // RDB
-                case "--dir":
-                    PersistenceConfig.setDir(args[++i]);
-                    break;
-
-                case "--dbfilename":
-                    PersistenceConfig.setDbfilename(args[++i]);
-                    break;
-
-                // AOF
-                case "--appendonly":
-                    PersistenceConfig.setAppendonly(args[++i]);
-                    break;
-
-                case "--appenddirname":
-                    PersistenceConfig.setAppenddirname(args[++i]);
-                    break;
-
-                case "--appendfilename":
-                    PersistenceConfig.setAppendfilename(args[++i]);
-                    break;
-
-                case "--appendfsync":
-                    PersistenceConfig.setAppendfsync(args[++i]);
-                    break;
+                    if (ServerConfig.masterPort < 1 || ServerConfig.masterPort > 65535)
+                        throw new IllegalArgumentException("Invalid master port");
+                }
+                case "--dir" -> {
+                    if (++i >= args.length) throw new IllegalArgumentException("Missing --dir value");
+                    PersistenceConfig.setDir(args[i]);
+                }
+                case "--dbfilename" -> {
+                    if (++i >= args.length) throw new IllegalArgumentException("Missing --dbfilename value");
+                    PersistenceConfig.setDbfilename(args[i]);
+                }
+                case "--appendonly" -> {
+                    if (++i >= args.length) throw new IllegalArgumentException("Missing --appendonly value");
+                    PersistenceConfig.setAppendonly(args[i]);
+                }
+                case "--appenddirname" -> {
+                    if (++i >= args.length) throw new IllegalArgumentException("Missing --appenddirname value");
+                    PersistenceConfig.setAppenddirname(args[i]);
+                }
+                case "--appendfilename" -> {
+                    if (++i >= args.length) throw new IllegalArgumentException("Missing --appendfilename value");
+                    PersistenceConfig.setAppendfilename(args[i]);
+                }
+                case "--appendfsync" -> {
+                    if (++i >= args.length) throw new IllegalArgumentException("Missing --appendfsync value");
+                    PersistenceConfig.setAppendfsync(args[i]);
+                }
+                default -> throw new IllegalArgumentException("Unknown argument: " + args[i]);
             }
         }
+
         if (PersistenceConfig.getAppendonly().equalsIgnoreCase("yes")) {
-
-            Path dir = Path.of(
-                    PersistenceConfig.getDir(),
-                    PersistenceConfig.getAppenddirname()
-            );
-
+            Path dir = Path.of(PersistenceConfig.getDir(), PersistenceConfig.getAppenddirname());
             Files.createDirectories(dir);
 
             String filename = PersistenceConfig.getAppendfilename();
-
             Path manifest = dir.resolve(filename + ".manifest");
 
             if (!Files.exists(manifest)) {
-
                 String aofFilename = filename + ".1.incr.aof";
+                Path aofFile = dir.resolve(aofFilename);
 
-                Files.createFile(dir.resolve(aofFilename));
+                if (!Files.exists(aofFile)) Files.createFile(aofFile);
 
-                Files.writeString(
-                        manifest,
-                        "file " + aofFilename + " seq 1 type i\n"
-                );
+                Files.writeString(manifest, "file " + aofFilename + " seq 1 type i\n");
             }
+
             AOFReader.load();
-
         } else {
-
-            String path = PersistenceConfig.getDir()
-                    + "/" + PersistenceConfig.getDbfilename();
-
-            RDBReader.load(path, DataSignatures.cache);
+            Path path = Path.of(PersistenceConfig.getDir(), PersistenceConfig.getDbfilename());
+            RDBReader.load(path.toString(), DataSignatures.cache);
         }
 
-
-        ServerSocket serverSocket = null;
-        Socket clientSocket = null;
-
-        try {
-            serverSocket = new ServerSocket(port);
+        try (ServerSocket serverSocket = new ServerSocket(port)) {
             serverSocket.setReuseAddress(true);
 
             if (ServerConfig.isReplica) {
                 Socket masterSocket = Replication.connect(
-                        ServerConfig.masterHost, ServerConfig.masterPort, port);
-
+                        ServerConfig.masterHost, ServerConfig.masterPort, port
+                );
                 new Thread(() -> Replication.listenForCommands(masterSocket)).start();
             }
 
             while (true) {
-                clientSocket = serverSocket.accept();
+                Socket clientSocket = serverSocket.accept();
                 new Thread(new ConnectionThread(clientSocket)).start();
             }
         } catch (IOException e) {
             System.out.println("IOException: " + e.getMessage());
-        } finally {
-            try {
-                if (clientSocket != null) clientSocket.close();
-            } catch (IOException e) {
-                System.out.println("IOException: " + e.getMessage());
-            }
         }
     }
 }
