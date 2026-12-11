@@ -1882,7 +1882,7 @@ public class CommandHandler {
                     if (entry.longitude() == null || entry.latitude() == null)
                         continue;
 
-                    double distance = distance(
+                    double distance = geoDistance(
                             longitude, latitude,
                             entry.longitude(), entry.latitude()
                     );
@@ -1915,25 +1915,7 @@ public class CommandHandler {
         return 2.0 * EARTH_RADIUS_IN_METERS * Math.asin(Math.sqrt(a));
     }
 
-    private static double distance(
-            double lon1, double lat1,
-            double lon2, double lat2) {
 
-        double latitude1 = Math.toRadians(lat1);
-        double latitude2 = Math.toRadians(lat2);
-
-        double dLat = latitude2 - latitude1;
-        double dLon = Math.toRadians(lon2 - lon1);
-
-        double a = Math.pow(Math.sin(dLat / 2), 2)
-                + Math.cos(latitude1) * Math.cos(latitude2)
-                * Math.pow(Math.sin(dLon / 2), 2);
-
-        a = Math.min(1, Math.max(0, a));
-
-        return 6372797.560856 *
-                2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    }
 
     // =========================================================
     // ACL
