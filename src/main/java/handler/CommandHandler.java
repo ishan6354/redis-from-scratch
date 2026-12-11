@@ -1295,26 +1295,56 @@ public class CommandHandler {
 
                         SetEntry entry = sortedSet.getEntry(member);
 
-                        if (entry == null || entry.longitude() == null || entry.latitude() == null) {
+                        if (entry == null) {
                             response.append("*-1\r\n");
                             continue;
                         }
 
-                        String longitude = String.valueOf(entry.longitude());
-                        String latitude = String.valueOf(entry.latitude());
+                        long hash = (long) entry.score();
+
+                        double minLon = -180.0;
+                        double maxLon = 180.0;
+
+                        double minLat = -85.05112878;
+                        double maxLat = 85.05112878;
+
+                        for (int j = 0; j < 26; j++) {
+
+                            double midLon = (minLon + maxLon) / 2;
+
+                            if ((hash & (1L << (51 - 2 * j))) != 0) {
+                                minLon = midLon;
+                            } else {
+                                maxLon = midLon;
+                            }
+
+                            double midLat = (minLat + maxLat) / 2;
+
+                            if ((hash & (1L << (50 - 2 * j))) != 0) {
+                                minLat = midLat;
+                            } else {
+                                maxLat = midLat;
+                            }
+                        }
+
+                        double longitude = (minLon + maxLon) / 2;
+                        double latitude = (minLat + maxLat) / 2;
+
+                        String lon = String.valueOf(longitude);
+                        String lat = String.valueOf(latitude);
 
                         response.append("*2\r\n");
 
                         response.append("$")
-                                .append(longitude.length())
+                                .append(lon.length())
                                 .append("\r\n")
-                                .append(longitude)
+                                .append(lon)
                                 .append("\r\n");
 
                         response.append("$")
-                                .append(latitude.length())
+                                .append(lat.length())
                                 .append("\r\n")
-                                .append(latitude)
+                                .append(lat)
                                 .append("\r\n");
                     }
 
