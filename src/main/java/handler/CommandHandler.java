@@ -1003,6 +1003,52 @@ public class CommandHandler {
 
                     break;
                 }
+
+                case "SETBIT": {
+                    String key = args.get(1);
+                    long offset = Long.parseLong(args.get(2));
+                    int value = Integer.parseInt(args.get(3));
+
+                    if (offset < 0 || value < 0 || value > 1) {
+                        outputStream.write("-ERR invalid bit offset or value\r\n".getBytes());
+                        break;
+                    }
+
+                    if (offset >= (512L * 1024 * 1024 * 8)) {
+                        outputStream.write("-ERR bit offset is not an integer or out of range\r\n".getBytes());
+                        break;
+                    }
+
+                    String current = DataSignatures.cache.getOrDefault(key, "");
+
+                    byte[] data = current.getBytes(StandardCharsets.ISO_8859_1);
+
+                    int byteIndex = (int) (offset / 8);
+                    int bitIndex = 7 - (int) (offset % 8);
+
+                    if (data.length <= byteIndex) {
+                        data = Arrays.copyOf(data, byteIndex + 1);
+                    }
+
+                    int mask = 1 << bitIndex;
+
+                    int oldBit = (data[byteIndex] & mask) == 0 ? 0 : 1;
+
+                    if (value == 1) {
+                        data[byteIndex] = (byte) (data[byteIndex] | mask);
+                    } else {
+                        data[byteIndex] = (byte) (data[byteIndex] & ~mask);
+                    }
+
+                    DataSignatures.cache.put(
+                            key,
+                            new String(data, StandardCharsets.ISO_8859_1)
+                    );
+
+                    outputStream.write((":" + oldBit + "\r\n").getBytes());
+
+                    break;
+                }
             }
         }
 
