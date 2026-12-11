@@ -3,9 +3,9 @@ import java.util.*;
 
 public class SortedSetEntries {
 
-    private final Map<String, Double> SearchbyName = new HashMap<>();
+     public final Map<String, Double> SearchbyName = new HashMap<>();
 
-    private final TreeSet<SetEntry> SearchbyScore = new TreeSet<>(
+     public final TreeSet<SetEntry> SearchbyScore = new TreeSet<>(
             Comparator.comparingDouble(SetEntry::score)
                     .thenComparing(SetEntry::member)
     );

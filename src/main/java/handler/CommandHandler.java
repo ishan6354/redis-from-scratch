@@ -4,6 +4,7 @@ import config.PersistenceConfig;
 import config.ServerConfig;
 import replication.ReplicationManager;
 import storage.DataSignatures;
+import storage.SetEntry;
 import storage.SortedSetEntries;
 import storage.StreamEntry;
 import utils.AOFWriter;
@@ -1273,6 +1274,181 @@ public class CommandHandler {
                     outputStream.write(
                             (":" + added + "\r\n").getBytes()
                     );
+
+                    break;
+                }
+
+                case "GEOPOS": {
+                    String key = args.get(1);
+
+                    SortedSetEntries sortedSet = DataSignatures.sortedSets.get(key);
+
+                    StringBuilder response = new StringBuilder("*" + (args.size() - 2) + "\r\n");
+
+                    for (int i = 2; i < args.size(); i++) {
+                        String member = args.get(i);
+
+                        if (sortedSet == null) {
+                            response.append("*-1\r\n");
+                            continue;
+                        }
+
+                        SetEntry entry = sortedSet.getEntry(member);
+
+                        if (entry == null || entry.longitude() == null || entry.latitude() == null) {
+                            response.append("*-1\r\n");
+                            continue;
+                        }
+
+                        String longitude = String.valueOf(entry.longitude());
+                        String latitude = String.valueOf(entry.latitude());
+
+                        response.append("*2\r\n");
+
+                        response.append("$")
+                                .append(longitude.length())
+                                .append("\r\n")
+                                .append(longitude)
+                                .append("\r\n");
+
+                        response.append("$")
+                                .append(latitude.length())
+                                .append("\r\n")
+                                .append(latitude)
+                                .append("\r\n");
+                    }
+
+                    outputStream.write(response.toString().getBytes());
+                    break;
+                }
+
+                case "GEODIST": {
+                    String key = args.get(1);
+                    String member1 = args.get(2);
+                    String member2 = args.get(3);
+
+                    SortedSetEntries sortedSet = DataSignatures.sortedSets.get(key);
+
+                    if (sortedSet == null) {
+                        outputStream.write("$-1\r\n".getBytes());
+                        break;
+                    }
+
+                    SetEntry entry1 = sortedSet.getEntry(member1);
+                    SetEntry entry2 = sortedSet.getEntry(member2);
+
+                    if (entry1 == null || entry2 == null
+                            || entry1.longitude() == null || entry1.latitude() == null
+                            || entry2.longitude() == null || entry2.latitude() == null) {
+
+                        outputStream.write("$-1\r\n".getBytes());
+                        break;
+                    }
+
+                    double lat1 = Math.toRadians(entry1.latitude());
+                    double lon1 = Math.toRadians(entry1.longitude());
+
+                    double lat2 = Math.toRadians(entry2.latitude());
+                    double lon2 = Math.toRadians(entry2.longitude());
+
+                    double dLat = lat2 - lat1;
+                    double dLon = lon2 - lon1;
+
+                    double a = Math.pow(Math.sin(dLat / 2), 2)
+                            + Math.cos(lat1) * Math.cos(lat2)
+                            * Math.pow(Math.sin(dLon / 2), 2);
+
+                    double c = 2 * Math.atan2(
+                            Math.sqrt(a),
+                            Math.sqrt(1 - a)
+                    );
+
+                    // Distance is always in meters.
+                    double distance = 6372797.560856 * c;
+
+                    String result = String.valueOf(distance);
+
+                    outputStream.write(
+                            ("$" + result.length() + "\r\n" + result + "\r\n").getBytes()
+                    );
+
+                    break;
+                }
+
+                case "GEOSEARCH": {
+                    String key = args.get(1);
+
+                    double longitude = Double.parseDouble(args.get(3));
+                    double latitude = Double.parseDouble(args.get(4));
+
+                    double radius = Double.parseDouble(args.get(6));
+                    String unit = args.get(7).toLowerCase();
+
+                    // Convert radius into meters.
+                    switch (unit) {
+                        case "km":
+                            radius *= 1000;
+                            break;
+                        case "mi":
+                            radius *= 1609.344;
+                            break;
+                        case "ft":
+                            radius *= 0.3048;
+                            break;
+                    }
+
+                    SortedSetEntries sortedSet = DataSignatures.sortedSets.get(key);
+
+                    if (sortedSet == null) {
+                        outputStream.write("*0\r\n".getBytes());
+                        break;
+                    }
+
+                    List<String> members = new ArrayList<>();
+
+                    double lat1 = Math.toRadians(latitude);
+                    double lon1 = Math.toRadians(longitude);
+
+                    for (SetEntry entry : sortedSet.SearchbyScore) {
+
+                        if (entry.longitude() == null || entry.latitude() == null) {
+                            continue;
+                        }
+
+                        double lat2 = Math.toRadians(entry.latitude());
+                        double lon2 = Math.toRadians(entry.longitude());
+
+                        double dLat = lat2 - lat1;
+                        double dLon = lon2 - lon1;
+
+                        double a = Math.pow(Math.sin(dLat / 2), 2)
+                                + Math.cos(lat1) * Math.cos(lat2)
+                                * Math.pow(Math.sin(dLon / 2), 2);
+
+                        double c = 2 * Math.atan2(
+                                Math.sqrt(a),
+                                Math.sqrt(1 - a)
+                        );
+
+                        double distance = 6372797.560856 * c;
+
+                        if (distance <= radius) {
+                            members.add(entry.member());
+                        }
+                    }
+
+                    StringBuilder response =
+                            new StringBuilder("*" + members.size() + "\r\n");
+
+                    for (String member : members) {
+                        response.append("$")
+                                .append(member.getBytes().length)
+                                .append("\r\n")
+                                .append(member)
+                                .append("\r\n");
+                    }
+
+                    outputStream.write(response.toString().getBytes());
 
                     break;
                 }
